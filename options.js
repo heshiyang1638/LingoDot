@@ -4,6 +4,9 @@ const DEFAULTS = {
   provider: 'local',
   endpoint: 'http://127.0.0.1:1234/v1',
   model: 'hy-mt3-7b',
+  apiEndpoint: 'https://api.openai.com/v1',
+  apiModel: '',
+  apiKey: '',
   deeplKey: '',
   targetLang: 'zh-CN',
   batchSegments: 30,
@@ -20,6 +23,10 @@ const PROVIDER_INFO = {
   local: {
     label: '本地模型（LM Studio / Ollama / llama.cpp）',
     hint: '调用本机或局域网里的 OpenAI 兼容服务；文本默认不出本机。'
+  },
+  online: {
+    label: '在线大模型（OpenAI 兼容 API）',
+    hint: '填写 API 地址、模型和 Key；文本会发往该在线服务商，支持 DeepSeek、OpenAI、Moonshot 等兼容接口。'
   },
   'bing-free': {
     label: '微软翻译（免费，无需 Key）',
@@ -41,7 +48,7 @@ const PROVIDER_INFO = {
 
 const $ = (id) => document.getElementById(id);
 
-const PRESET_FIELDS = ['provider', 'model', 'targetLang', 'batchSegments', 'batchChars', 'concurrency', 'temperature', 'timeoutSec'];
+const PRESET_FIELDS = ['provider', 'model', 'apiModel', 'targetLang', 'batchSegments', 'batchChars', 'concurrency', 'temperature', 'timeoutSec'];
 
 const BUILTIN_PRESETS = [
   {
@@ -50,6 +57,7 @@ const BUILTIN_PRESETS = [
     values: {
       provider: 'local',
       model: 'hy-mt3-7b',
+      apiModel: '',
       targetLang: 'zh-CN',
       batchSegments: 30,
       batchChars: 1500,
@@ -64,6 +72,7 @@ const BUILTIN_PRESETS = [
     values: {
       provider: 'local',
       model: 'hy-mt3-1.8b',
+      apiModel: '',
       targetLang: 'zh-CN',
       batchSegments: 30,
       batchChars: 1500,
@@ -76,9 +85,9 @@ const BUILTIN_PRESETS = [
 
 let customPresets = [];
 
-function normalizeBase(url) {
+function normalizeBase(url, fallback) {
   let u = String(url || '').trim();
-  if (!u) u = DEFAULTS.endpoint;
+  if (!u) u = fallback || DEFAULTS.endpoint;
   u = u.replace(/\/+$/, '');
   u = u.replace(/\/chat\/completions$/i, '');
   u = u.replace(/\/models$/i, '');
@@ -100,6 +109,9 @@ function readForm() {
     provider: $('provider').value || 'local',
     endpoint: normalizeBase($('endpoint').value),
     model: $('model').value.trim(),
+    apiEndpoint: normalizeBase($('apiEndpoint').value, 'https://api.openai.com/v1'),
+    apiModel: $('apiModel').value.trim(),
+    apiKey: $('apiKey').value.trim(),
     deeplKey: $('deeplKey').value.trim(),
     targetLang: $('targetLang').value,
     batchSegments: clampInt($('batchSegments').value, 1, 80, 30),
@@ -129,6 +141,9 @@ function fillForm(s) {
   $('provider').value = s.provider || 'local';
   $('endpoint').value = s.endpoint;
   $('model').value = s.model;
+  $('apiEndpoint').value = s.apiEndpoint || DEFAULTS.apiEndpoint;
+  $('apiModel').value = s.apiModel || '';
+  $('apiKey').value = s.apiKey || '';
   $('deeplKey').value = s.deeplKey || '';
   $('targetLang').value = s.targetLang || 'zh-CN';
   $('batchSegments').value = s.batchSegments;
@@ -147,6 +162,7 @@ function syncProviderUI() {
   const info = PROVIDER_INFO[provider] || PROVIDER_INFO.local;
   $('providerHint').textContent = info.hint;
   $('localFields').hidden = provider !== 'local';
+  $('onlineFields').hidden = provider !== 'online';
   $('deeplKeyField').hidden = provider !== 'deepl';
 }
 
@@ -185,7 +201,7 @@ function renderPresets(selectedId) {
 }
 
 function presetMatches(preset, settings) {
-  return PRESET_FIELDS.every((key) => String(preset.values[key]) === String(settings[key]));
+  return PRESET_FIELDS.every((key) => String(preset.values[key] == null ? '' : preset.values[key]) === String(settings[key] == null ? '' : settings[key]));
 }
 
 function currentPresetId() {
@@ -290,6 +306,7 @@ async function loadSettings() {
     chrome.storage.local.get(DEFAULTS, (v) => {
       const s = Object.assign({}, DEFAULTS, v || {});
       s.endpoint = normalizeBase(s.endpoint);
+      s.apiEndpoint = normalizeBase(s.apiEndpoint, 'https://api.openai.com/v1');
       resolve(s);
     });
   });
@@ -299,20 +316,32 @@ async function loadSettings() {
 
 async function fetchModels() {
   const settings = readForm();
-  if (settings.provider !== 'local') {
-    showResult('当前翻译源不需要模型列表；切回「本地模型」后再获取。');
+  const provider = settings.provider;
+  if (provider !== 'local' && provider !== 'online') {
+    showResult('当前翻译源不需要模型列表；切回「本地模型」或「在线大模型」后再获取。');
     return [];
   }
-  showResult('正在连接 ' + settings.endpoint + ' …');
-  const allowed = await ensureOriginPermission(settings.endpoint);
+  const endpoint = provider === 'online' ? settings.apiEndpoint : settings.endpoint;
+  const modelInput = provider === 'online' ? $('apiModel') : $('model');
+  if (provider === 'online' && !settings.apiKey) {
+    showResult('在线大模型需要 API Key，请先填写。', 'err');
+    return [];
+  }
+  showResult('正在连接 ' + endpoint + ' …');
+  const allowed = await ensureOriginPermission(endpoint);
   if (!allowed) {
-    showResult('未获得访问 ' + settings.endpoint + ' 的权限，请在弹窗中允许。', 'err');
+    showResult('未获得访问 ' + endpoint + ' 的权限，请在弹窗中允许。', 'err');
     return [];
   }
   try {
     const r = await chrome.runtime.sendMessage({
       type: 'LMT_GET_MODELS',
-      settings: { endpoint: settings.endpoint }
+      settings: {
+        provider: provider,
+        endpoint: endpoint,
+        apiEndpoint: endpoint,
+        apiKey: settings.apiKey
+      }
     });
     if (!r || !r.ok) throw new Error((r && r.error) || '无法获取模型列表');
 
@@ -323,10 +352,10 @@ async function fetchModels() {
       opt.value = id;
       list.appendChild(opt);
     }
-    if (r.models.length && !settings.model) {
-      $('model').value = r.models[0];
+    if (r.models.length && !modelInput.value.trim()) {
+      modelInput.value = r.models[0];
     }
-    const current = $('model').value.trim();
+    const current = modelInput.value.trim();
     const hit = r.models.includes(current);
     showResult(
       '连接成功，已加载 ' + r.models.length + ' 个模型：\n' + r.models.join('\n') +
@@ -344,18 +373,28 @@ async function fetchModels() {
 
 async function testTranslation() {
   const settings = readForm();
-  if (settings.provider === 'local') {
-    const allowed = await ensureOriginPermission(settings.endpoint);
+  const provider = settings.provider;
+  if (provider === 'local' || provider === 'online') {
+    const endpoint = provider === 'online' ? settings.apiEndpoint : settings.endpoint;
+    const allowed = await ensureOriginPermission(endpoint);
     if (!allowed) {
-      showResult('未获得访问 ' + settings.endpoint + ' 的权限，请先允许。', 'err');
+      showResult('未获得访问 ' + endpoint + ' 的权限，请先允许。', 'err');
       return;
     }
   }
-  if (settings.provider === 'deepl' && !settings.deeplKey) {
+  if (provider === 'online' && !settings.apiKey) {
+    showResult('在线大模型需要 API Key，请先填写。', 'err');
+    return;
+  }
+  if (provider === 'online' && !settings.apiModel) {
+    showResult('在线大模型需要填写模型 id，请先填写。', 'err');
+    return;
+  }
+  if (provider === 'deepl' && !settings.deeplKey) {
     showResult('DeepL 需要 API Key，请先填写。', 'err');
     return;
   }
-  const providerName = (PROVIDER_INFO[settings.provider] || PROVIDER_INFO.local).label;
+  const providerName = (PROVIDER_INFO[provider] || PROVIDER_INFO.local).label;
   showResult('正在请求 ' + providerName + ' …');
   const started = Date.now();
   try {
@@ -363,9 +402,12 @@ async function testTranslation() {
       type: 'LMT_TRANSLATE',
       segments: ['Add to Basket', 'FREE delivery Monday, 15 December', 'Industry-leading noise cancellation'],
       settings: {
-        provider: settings.provider,
-        endpoint: settings.endpoint,
-        model: settings.model || undefined,
+        provider: provider,
+        endpoint: provider === 'online' ? settings.apiEndpoint : settings.endpoint,
+        model: provider === 'online' ? settings.apiModel : (settings.model || undefined),
+        apiEndpoint: settings.apiEndpoint,
+        apiModel: settings.apiModel,
+        apiKey: settings.apiKey,
         deeplKey: settings.deeplKey,
         temperature: settings.temperature,
         timeoutSec: settings.timeoutSec
@@ -384,26 +426,40 @@ async function testTranslation() {
 
 async function save() {
   const settings = readForm();
-  if (settings.provider === 'local') {
-    const allowed = await ensureOriginPermission(settings.endpoint);
+  const provider = settings.provider;
+  if (provider === 'local' || provider === 'online') {
+    const endpoint = provider === 'online' ? settings.apiEndpoint : settings.endpoint;
+    const allowed = await ensureOriginPermission(endpoint);
     if (!allowed) {
-      showResult('未获得访问 ' + settings.endpoint + ' 的权限，请允许后再保存。', 'err');
+      showResult('未获得访问 ' + endpoint + ' 的权限，请允许后再保存。', 'err');
       return false;
     }
   }
-  if (settings.provider === 'deepl' && !settings.deeplKey) {
+  if (provider === 'online' && !settings.apiKey) {
+    showResult('在线大模型需要 API Key，请先填写再保存。', 'err');
+    return false;
+  }
+  if (provider === 'online' && !settings.apiModel) {
+    showResult('在线大模型需要填写模型 id，请先填写再保存。', 'err');
+    return false;
+  }
+  if (provider === 'deepl' && !settings.deeplKey) {
     showResult('DeepL 需要 API Key，请先填写再保存。', 'err');
     return false;
   }
   await new Promise((r) => chrome.storage.local.set(settings, r));
-  const providerName = (PROVIDER_INFO[settings.provider] || PROVIDER_INFO.local).label;
-  showSave('已保存 · ' + providerName + (settings.provider === 'local' ? ' · ' + (settings.model || '默认模型') : ''), true);
+  const providerName = (PROVIDER_INFO[provider] || PROVIDER_INFO.local).label;
+  let detail = '';
+  if (provider === 'local') detail = ' · ' + (settings.model || '默认模型');
+  if (provider === 'online') detail = ' · ' + (settings.apiModel || '未填写模型');
+  showSave('已保存 · ' + providerName + detail, true);
   return true;
 }
 
 /* ---------------- 初始化 ---------------- */
 
 $('fetchModels').addEventListener('click', fetchModels);
+$('fetchOnlineModels').addEventListener('click', fetchModels);
 $('testBtn').addEventListener('click', testTranslation);
 $('saveBtn').addEventListener('click', save);
 $('applyPreset').addEventListener('click', applyPreset);
@@ -425,7 +481,7 @@ $('provider').addEventListener('change', () => {
   updatePresetSelection();
 });
 
-for (const id of ['model', 'targetLang', 'batchSegments', 'batchChars', 'concurrency', 'temperature', 'timeoutSec']) {
+for (const id of ['model', 'apiModel', 'targetLang', 'batchSegments', 'batchChars', 'concurrency', 'temperature', 'timeoutSec']) {
   $(id).addEventListener('change', updatePresetSelection);
 }
 

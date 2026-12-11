@@ -11,6 +11,9 @@
     provider: 'local',
     endpoint: 'http://127.0.0.1:1234/v1',
     model: 'hy-mt3-7b',
+    apiEndpoint: 'https://api.openai.com/v1',
+    apiModel: '',
+    apiKey: '',
     targetLang: 'zh-CN',
     batchSegments: 30,
     batchChars: 1500,
@@ -107,6 +110,15 @@
     }
     if (lang === 'ko') {
       return /[\uac00-\ud7af]/.test(text) && !/[A-Za-z\u4e00-\u9fff]/.test(text);
+    }
+    if (lang === 'ar') {
+      return /[\u0600-\u06ff]/.test(text) && !/[A-Za-z\u4e00-\u9fff]/.test(text);
+    }
+    if (lang === 'hi') {
+      return /[\u0900-\u097f]/.test(text);
+    }
+    if (lang === 'th') {
+      return /[\u0e00-\u0e7f]/.test(text);
     }
     return false;
   }
@@ -414,9 +426,18 @@
     const silent = !!(options && options.silent);
     if (busy) return { ok: false, error: '正在翻译中' };
     await loadSettings();
-    if ((settings.provider || 'local') === 'local' && !settings.model) {
+    const provider = settings.provider || 'local';
+    if (provider === 'local' && !settings.model) {
       toast('尚未选择模型，请先在扩展设置里选择本地模型');
       return { ok: false, error: '未选择模型' };
+    }
+    if (provider === 'online' && !settings.apiModel) {
+      toast('尚未填写在线模型，请先在扩展设置里配置在线大模型');
+      return { ok: false, error: '未填写在线模型' };
+    }
+    if (provider === 'online' && !settings.apiKey) {
+      toast('尚未填写在线模型 API Key，请先在扩展设置里配置');
+      return { ok: false, error: '未填写 API Key' };
     }
 
     busy = true;
@@ -910,7 +931,7 @@
       translated: stats.translated,
       error: stats.error,
       provider: settings.provider || 'local',
-      model: settings.model,
+      model: (settings.provider || 'local') === 'online' ? settings.apiModel : settings.model,
       targetLang: settings.targetLang
     };
   }

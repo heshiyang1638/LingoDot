@@ -1,12 +1,15 @@
 /*
  * 网页翻译 —— 后台服务
- * 支持本地 OpenAI 兼容服务，以及微软 / Google / MyMemory / DeepL 在线翻译源。
+ * 支持本地 OpenAI 兼容服务、在线大模型 API，以及微软 / Google / MyMemory / DeepL 在线翻译源。
  */
 
 const DEFAULTS = {
   provider: 'local',
   endpoint: 'http://127.0.0.1:1234/v1',
   model: 'hy-mt3-7b',
+  apiEndpoint: 'https://api.openai.com/v1',
+  apiModel: '',
+  apiKey: '',
   deeplKey: '',
   targetLang: 'zh-CN',
   batchSegments: 30,
@@ -21,25 +24,36 @@ const DEFAULTS = {
 
 const PROVIDER_LABELS = {
   local: '本地模型',
+  online: '在线大模型',
   'bing-free': '微软翻译（免费）',
   'google-free': 'Google 翻译（免费）',
   mymemory: 'MyMemory（免费）',
   deepl: 'DeepL API'
 };
 
-const PROVIDER_ORDER = ['local', 'bing-free', 'google-free', 'mymemory', 'deepl'];
+const PROVIDER_ORDER = ['local', 'online', 'bing-free', 'google-free', 'mymemory', 'deepl'];
 
 
 const LANG_LABELS = {
   'zh-CN': '简体中文（Simplified Chinese）',
   'zh-TW': '繁體中文（Traditional Chinese）',
-  en: 'English',
-  ja: '日本語（Japanese）',
-  ko: '한국어（Korean）',
-  de: 'Deutsch（German）',
-  fr: 'Français（French）',
-  es: 'Español（Spanish）',
-  ru: 'Русский（Russian）'
+  en: 'English（英语）',
+  ja: '日本語（日语）',
+  ko: '한국어（韩语）',
+  de: 'Deutsch（德语）',
+  fr: 'Français（法语）',
+  es: 'Español（西班牙语）',
+  ru: 'Русский（俄语）',
+  pt: 'Português（葡萄牙语）',
+  it: 'Italiano（意大利语）',
+  nl: 'Nederlands（荷兰语）',
+  pl: 'Polski（波兰语）',
+  tr: 'Türkçe（土耳其语）',
+  vi: 'Tiếng Việt（越南语）',
+  th: 'ไทย（泰语）',
+  id: 'Bahasa Indonesia（印尼语）',
+  ar: 'العربية（阿拉伯语）',
+  hi: 'हिन्दी（印地语）'
 };
 
 const MS_LANG = {
@@ -51,7 +65,17 @@ const MS_LANG = {
   de: 'de',
   fr: 'fr',
   es: 'es',
-  ru: 'ru'
+  ru: 'ru',
+  pt: 'pt',
+  it: 'it',
+  nl: 'nl',
+  pl: 'pl',
+  tr: 'tr',
+  vi: 'vi',
+  th: 'th',
+  id: 'id',
+  ar: 'ar',
+  hi: 'hi'
 };
 
 const DEEPL_LANG = {
@@ -63,7 +87,13 @@ const DEEPL_LANG = {
   de: 'DE',
   fr: 'FR',
   es: 'ES',
-  ru: 'RU'
+  ru: 'RU',
+  pt: 'PT-PT',
+  it: 'IT',
+  nl: 'NL',
+  pl: 'PL',
+  tr: 'TR',
+  id: 'ID'
 };
 
 const SEP = '@@@';
@@ -72,7 +102,7 @@ const SEP = '@@@';
 
 const CACHE_DB = 'lmt-cache';
 const CACHE_STORE = 'translations';
-const CACHE_VERSION = 'v1';
+const CACHE_VERSION = 'v2';
 const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 20000;
 const CACHE_TRIM_TO = 18000;
@@ -107,11 +137,43 @@ function providerOf(settings) {
   return PROVIDER_ORDER.includes(id) ? id : 'local';
 }
 
+function isChatProvider(settings) {
+  const provider = providerOf(settings);
+  return provider === 'local' || provider === 'online';
+}
+
+function endpointFor(settings) {
+  if (providerOf(settings) === 'online') {
+    return normalizeBase(settings.apiEndpoint, 'https://api.openai.com/v1');
+  }
+  return normalizeBase(settings.endpoint);
+}
+
+function modelFor(settings) {
+  if (providerOf(settings) === 'online') return String(settings.apiModel || '').trim();
+  return String(settings.model || '').trim();
+}
+
+function apiKeyFor(settings) {
+  return String(settings.apiKey || '').trim();
+}
+
+function chatHeaders(settings) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (providerOf(settings) === 'online') {
+    const key = apiKeyFor(settings);
+    if (!key) throw new TranslationError('在线大模型需要 API Key，请先在扩展设置里填写');
+    headers.Authorization = 'Bearer ' + key;
+  }
+  return headers;
+}
+
 function cacheKey(text, settings, ctx) {
   const page = ctx ? ((ctx.host || '') + '\u0002' + (ctx.title || '')) : '';
   const provider = providerOf(settings);
-  const model = provider === 'local' ? (settings.model || '') : '';
-  return [CACHE_VERSION, provider, model, settings.targetLang || '', page, text].join('\u0001');
+  const model = (provider === 'local' || provider === 'online') ? modelFor(settings) : '';
+  const endpoint = provider === 'online' ? endpointFor(settings) : '';
+  return [CACHE_VERSION, provider, endpoint, model, settings.targetLang || '', page, text].join('\u0001');
 }
 
 async function cacheGetMany(keys) {
@@ -254,9 +316,9 @@ class TranslationError extends Error {
 
 /* ---------------- 配置 ---------------- */
 
-function normalizeBase(url) {
+function normalizeBase(url, fallback) {
   let u = String(url || '').trim();
-  if (!u) u = DEFAULTS.endpoint;
+  if (!u) u = fallback || DEFAULTS.endpoint;
   u = u.replace(/\/+$/, '');
   u = u.replace(/\/chat\/completions$/i, '');
   u = u.replace(/\/models$/i, '');
@@ -269,6 +331,7 @@ function getSettings() {
     chrome.storage.local.get(DEFAULTS, (v) => {
       const merged = Object.assign({}, DEFAULTS, v || {});
       merged.endpoint = normalizeBase(merged.endpoint);
+      merged.apiEndpoint = normalizeBase(merged.apiEndpoint, 'https://api.openai.com/v1');
       resolve(merged);
     });
   });
@@ -297,7 +360,11 @@ function buildSystemPrompt(count, settings, ctx) {
 /* ---------------- 调用模型 ---------------- */
 
 async function chat(messages, settings, maxTokens) {
-  const url = normalizeBase(settings.endpoint) + '/chat/completions';
+  const provider = providerOf(settings);
+  const label = provider === 'online' ? '在线大模型' : '本地模型';
+  const endpoint = endpointFor(settings);
+  const url = endpoint + '/chat/completions';
+  const headers = chatHeaders(settings);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(10, Number(settings.timeoutSec) || 180) * 1000);
 
@@ -305,9 +372,9 @@ async function chat(messages, settings, maxTokens) {
   try {
     resp = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: headers,
       body: JSON.stringify({
-        model: settings.model,
+        model: modelFor(settings),
         messages,
         temperature: Number(settings.temperature),
         max_tokens: maxTokens,
@@ -320,7 +387,7 @@ async function chat(messages, settings, maxTokens) {
     if (e && e.name === 'AbortError') {
       throw new TranslationError('请求超时（' + settings.timeoutSec + ' 秒），模型可能仍在加载');
     }
-    throw new TranslationError('无法连接翻译服务，请确认本地模型服务已启动并允许扩展访问（' + normalizeBase(settings.endpoint) + '）');
+    throw new TranslationError('无法连接' + label + '，请检查接口地址、网络和访问权限（' + endpoint + '）');
   }
   clearTimeout(timer);
 
@@ -329,7 +396,7 @@ async function chat(messages, settings, maxTokens) {
     try {
       detail = (await resp.text()).slice(0, 300);
     } catch (e) { /* ignore */ }
-    throw new TranslationError('翻译服务返回 HTTP ' + resp.status + (detail ? '：' + detail : ''));
+    throw new TranslationError(label + '返回 HTTP ' + resp.status + (detail ? '：' + detail : ''));
   }
 
   let data;
@@ -540,7 +607,8 @@ async function translateMyMemory(list, settings) {
 async function translateDeepL(list, settings) {
   const key = String(settings.deeplKey || '').trim();
   if (!key) throw new TranslationError('请先在扩展设置里填写 DeepL API Key');
-  const target = DEEPL_LANG[settings.targetLang] || 'ZH-HANS';
+  const target = DEEPL_LANG[settings.targetLang];
+  if (!target) throw new TranslationError('DeepL 暂不支持这个目标语言，请换一个翻译源');
   const base = key.endsWith(':fx') ? 'https://api-free.deepl.com' : 'https://api.deepl.com';
   const chunks = chunkBy(list, 50, 40000);
   const out = [];
@@ -608,7 +676,7 @@ async function translateSegments(segments, settings, ctx, retried) {
   if (count === 0) return [];
 
   const provider = providerOf(settings);
-  if (provider !== 'local') {
+  if (!isChatProvider(settings)) {
     return translateOnlineSegments(list, settings, provider);
   }
 
@@ -692,12 +760,20 @@ async function translateWithCache(segments, settings, ctx) {
 /* ---------------- 模型列表 ---------------- */
 
 async function listModels(settings) {
-  if (providerOf(settings) !== 'local') return [];
-  const url = normalizeBase(settings.endpoint) + '/models';
+  const provider = providerOf(settings);
+  if (!isChatProvider(settings)) return [];
+  const endpoint = endpointFor(settings);
+  const url = endpoint + '/models';
+  const headers = provider === 'online'
+    ? { Authorization: 'Bearer ' + apiKeyFor(settings) }
+    : {};
+  if (provider === 'online' && !apiKeyFor(settings)) {
+    throw new TranslationError('在线大模型需要 API Key，请先在扩展设置里填写');
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   try {
-    const resp = await fetch(url, { signal: controller.signal });
+    const resp = await fetch(url, { headers: headers, signal: controller.signal });
     if (!resp.ok) throw new Error('HTTP ' + resp.status);
     const data = await resp.json();
     return (data && data.data ? data.data : []).map((m) => m && m.id).filter(Boolean);

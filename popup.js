@@ -4,6 +4,9 @@ const DEFAULTS = {
   provider: 'local',
   endpoint: 'http://127.0.0.1:1234/v1',
   model: 'hy-mt3-7b',
+  apiEndpoint: 'https://api.openai.com/v1',
+  apiModel: '',
+  apiKey: '',
   deeplKey: '',
   targetLang: 'zh-CN',
   markTranslated: false
@@ -11,6 +14,7 @@ const DEFAULTS = {
 
 const PROVIDER_LABELS = {
   local: '本地模型',
+  online: '在线大模型',
   'bing-free': '微软翻译（免费）',
   'google-free': 'Google 翻译（免费）',
   mymemory: 'MyMemory（免费）',
@@ -71,6 +75,14 @@ function renderSettings() {
       $('endpoint').textContent = u.host + (path && path !== '/' ? path : '');
     } catch (e) {
       $('endpoint').textContent = settings.endpoint || '';
+    }
+  } else if (provider === 'online') {
+    $('modelName').textContent = settings.apiModel || '未填写模型';
+    try {
+      const u = new URL(settings.apiEndpoint);
+      $('endpoint').textContent = u.host;
+    } catch (e) {
+      $('endpoint').textContent = settings.apiEndpoint || '';
     }
   } else {
     $('modelName').textContent = PROVIDER_LABELS[provider] || provider;
@@ -137,6 +149,24 @@ async function checkConnection() {
   text.textContent = '检测中…';
 
   const provider = settings.provider || 'local';
+  if (provider === 'online') {
+    if (!settings.apiKey) {
+      conn.classList.add('bad');
+      text.textContent = '未配置在线模型 Key';
+      setHint('请到设置页填写在线大模型的 API Key 和模型 id');
+      return;
+    }
+    if (!settings.apiModel) {
+      conn.classList.add('bad');
+      text.textContent = '未填写在线模型';
+      setHint('请到设置页填写在线大模型的模型 id');
+      return;
+    }
+    conn.classList.add('ok');
+    text.textContent = '在线大模型已配置';
+    setHint('当前使用「' + settings.apiModel + '」，文本会发往你填写的 API 地址');
+    return;
+  }
   if (provider !== 'local') {
     if (provider === 'deepl' && !settings.deeplKey) {
       conn.classList.add('bad');

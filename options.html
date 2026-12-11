@@ -101,7 +101,7 @@
 <body>
   <div class="wrap">
     <h1>译点 LingoDot</h1>
-    <p class="sub">本地与在线翻译源 · 本地支持 LM Studio / Ollama / llama.cpp 等 OpenAI 兼容服务；在线支持微软 / Google / MyMemory / DeepL。文本只发往你选择的翻译源。</p>
+    <p class="sub">本地模型、在线大模型和在线翻译源 · 本地支持 LM Studio / Ollama / llama.cpp 等 OpenAI 兼容服务；在线支持 OpenAI 兼容 API、微软 / Google / MyMemory、DeepL。文本只发往你选择的翻译源。</p>
 
     <div class="card">
       <h2>快捷预设</h2>
@@ -120,7 +120,7 @@
           <button id="savePreset" class="btn" type="button">保存预设</button>
           <button id="deletePreset" class="btn" type="button">删除</button>
         </div>
-        <div class="desc">会保存翻译源、模型、语言、批次、并发、温度和超时；不保存接口地址和 DeepL Key。</div>
+        <div class="desc">会保存翻译源、模型、语言、批次、并发、温度和超时；不保存接口地址、API Key 和 DeepL Key。</div>
       </div>
     </div>
 
@@ -130,6 +130,7 @@
         <label class="name" for="provider">使用哪个翻译源</label>
         <select id="provider">
           <option value="local">本地模型（LM Studio / Ollama / llama.cpp）</option>
+          <option value="online">在线大模型（OpenAI 兼容 API）</option>
           <option value="bing-free">微软翻译（免费，无需 Key）</option>
           <option value="google-free">Google 翻译（免费，无需 Key）</option>
           <option value="mymemory">MyMemory（免费，无需 Key）</option>
@@ -152,12 +153,32 @@
           <label class="name" for="model">模型</label>
           <div class="inline">
             <input id="model" type="text" list="modelList" spellcheck="false" placeholder="hy-mt3-7b">
-            <datalist id="modelList"></datalist>
             <button id="fetchModels" class="btn" type="button">获取已加载模型</button>
           </div>
           <div class="desc">必须与后端 <code>/v1/models</code> 返回的模型 id 完全一致，点右侧按钮可自动获取。</div>
         </div>
       </div>
+      <div id="onlineFields" hidden>
+        <div class="field">
+          <label class="name" for="apiEndpoint">API 地址</label>
+          <input id="apiEndpoint" type="text" spellcheck="false" placeholder="https://api.deepseek.com/v1">
+          <div class="desc">兼容 OpenAI 的 <code>/v1/chat/completions</code>；DeepSeek、OpenAI、Moonshot、硅基流动等都可以。填到 /v1 即可，非默认域名首次保存会请求访问权限。</div>
+        </div>
+        <div class="field">
+          <label class="name" for="apiModel">模型</label>
+          <div class="inline">
+            <input id="apiModel" type="text" list="modelList" spellcheck="false" placeholder="deepseek-chat">
+            <button id="fetchOnlineModels" class="btn" type="button">获取在线模型</button>
+          </div>
+          <div class="desc">填写服务商控制台里的模型 id，例如 <code>deepseek-chat</code>、<code>gpt-4o-mini</code>。</div>
+        </div>
+        <div class="field">
+          <label class="name" for="apiKey">API Key / Secret</label>
+          <input id="apiKey" type="password" spellcheck="false" autocomplete="off" placeholder="sk-...">
+          <div class="desc">只保存在本机扩展存储里，以 <code>Authorization: Bearer</code> 请求头发送给上面的 API 地址，不会写进预设或译文缓存。</div>
+        </div>
+      </div>
+      <datalist id="modelList"></datalist>
       <div class="actions">
         <button id="testBtn" class="btn" type="button">测试连接与翻译</button>
       </div>
@@ -171,13 +192,23 @@
         <select id="targetLang">
           <option value="zh-CN">简体中文</option>
           <option value="zh-TW">繁體中文</option>
-          <option value="en">English</option>
-          <option value="ja">日本語</option>
-          <option value="ko">한국어</option>
-          <option value="de">Deutsch</option>
-          <option value="fr">Français</option>
-          <option value="es">Español</option>
-          <option value="ru">Русский</option>
+          <option value="en">English（英语）</option>
+          <option value="ja">日本語（日语）</option>
+          <option value="ko">한국어（韩语）</option>
+          <option value="de">Deutsch（德语）</option>
+          <option value="fr">Français（法语）</option>
+          <option value="es">Español（西班牙语）</option>
+          <option value="ru">Русский（俄语）</option>
+          <option value="pt">Português（葡萄牙语）</option>
+          <option value="it">Italiano（意大利语）</option>
+          <option value="nl">Nederlands（荷兰语）</option>
+          <option value="pl">Polski（波兰语）</option>
+          <option value="tr">Türkçe（土耳其语）</option>
+          <option value="vi">Tiếng Việt（越南语）</option>
+          <option value="th">ไทย（泰语）</option>
+          <option value="id">Bahasa Indonesia（印尼语）</option>
+          <option value="ar">العربية（阿拉伯语）</option>
+          <option value="hi">हिन्दी（印地语）</option>
         </select>
       </div>
       <div class="grid">
@@ -194,7 +225,7 @@
         <div class="field">
           <label class="name" for="concurrency">并发请求数</label>
           <input id="concurrency" type="number" min="1" max="8" step="1">
-          <div class="desc">本地模型需与后端并行槽位一致；在线免费源会自动降低并发保护接口。默认 4。</div>
+          <div class="desc">本地模型需与后端并行槽位一致；在线模型和免费源会自动降低并发保护接口。默认 4。</div>
         </div>
         <div class="field">
           <label class="name" for="temperature">温度</label>
