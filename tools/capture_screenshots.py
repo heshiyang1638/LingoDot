@@ -1,7 +1,13 @@
-r"""生成 README 用的真实网页截图（可选开发脚本）。
+"""生成 README 用的真实网页截图（可选开发脚本）。
 
 运行：
     python tools/capture_screenshots.py
+
+可用环境变量：
+    TARGET_LANG   目标语言，默认 zh-CN
+    TARGET_URL    要截图的页面，默认随目标语言选择 MDN 的英文/中文 Fetch 页面
+    SHOT_PREFIX   输出文件名前缀，默认 site（生成 site-before.png / site-after.png）
+    WITH_OPTIONS  设为 1 时额外生成设置页截图 options.png
 """
 
 import asyncio
@@ -14,7 +20,15 @@ from playwright.async_api import async_playwright
 
 EXT_PATH = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(EXT_PATH, "docs", "screenshots")
-TARGET_URL = os.environ.get("TARGET_URL", "https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API")
+TARGET_LANG = os.environ.get("TARGET_LANG", "zh-CN")
+DEFAULT_URL = (
+    "https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API"
+    if TARGET_LANG == "zh-CN"
+    else "https://developer.mozilla.org/zh-CN/docs/Web/API/Fetch_API/Using_Fetch"
+)
+TARGET_URL = os.environ.get("TARGET_URL", DEFAULT_URL)
+SHOT_PREFIX = os.environ.get("SHOT_PREFIX", "site")
+WITH_OPTIONS = os.environ.get("WITH_OPTIONS", "0") == "1"
 EXT_ID = ""
 
 
@@ -68,12 +82,17 @@ async def main():
         if worker is None:
             worker = await ctx.wait_for_event("serviceworker", timeout=30000)
         EXT_ID = worker.url.split("/")[2]
+        await sw_eval(
+            ctx,
+            "async (lang) => await chrome.storage.local.set({model:'hy-mt3-1.8b', concurrency:8, targetLang:lang, batchSegments:30, batchChars:1500, temperature:0.1, timeoutSec:180})",
+            TARGET_LANG,
+        )
 
         page = ctx.pages[0] if ctx.pages else await ctx.new_page()
         await page.goto(TARGET_URL, wait_until="domcontentloaded", timeout=90000)
         await page.wait_for_selector("body", timeout=30000)
         await page.wait_for_timeout(2500)
-        await shot(page, "site-before.png")
+        await shot(page, f"{SHOT_PREFIX}-before.png")
 
         tab_id = await sw_eval(
             ctx,
@@ -96,9 +115,10 @@ async def main():
             await page.wait_for_timeout(400)
 
         await sw_eval(ctx, "async (id) => await chrome.tabs.sendMessage(id, {type:'LMT_START'})", tab_id)
-        deadline = time.time() + 100
+        deadline = time.time() + 150
         last_done = -1
         last_change = time.time()
+        stable = 0
         while time.time() < deadline:
             try:
                 state = await sw_eval(
@@ -114,28 +134,33 @@ async def main():
                 last_done = done
                 last_change = time.time()
             if total and done >= total and not state.get("busy"):
-                break
+                stable += 1
+                if stable >= 2:
+                    break
+            else:
+                stable = 0
             if time.time() - last_change > 35:
                 break
             await asyncio.sleep(2)
-        await page.wait_for_timeout(2500)
-        await shot(page, "site-after.png")
+        await page.wait_for_timeout(4000)
+        await shot(page, f"{SHOT_PREFIX}-after.png")
 
         try:
             await sw_eval(ctx, "async (id) => await chrome.tabs.sendMessage(id, {type:'LMT_TOGGLE'})", tab_id)
         except Exception:
             pass
 
-        await sw_eval(
-            ctx,
-            "async () => await chrome.storage.local.set({model:'hy-mt3-1.8b', concurrency:8, batchSegments:30, batchChars:1500, temperature:0.1, timeoutSec:180})",
-        )
-        opt = await ctx.new_page()
-        await opt.set_viewport_size({"width": 1100, "height": 1400})
-        await opt.goto(f"chrome-extension://{EXT_ID}/options.html")
-        await opt.wait_for_timeout(900)
-        await opt.screenshot(path=os.path.join(OUT_DIR, "options.png"), full_page=True)
-        print(f"[i] 截图 {os.path.join(OUT_DIR, 'options.png')}")
+        if WITH_OPTIONS:
+            await sw_eval(
+                ctx,
+                "async () => await chrome.storage.local.set({targetLang:'zh-CN'})",
+            )
+            opt = await ctx.new_page()
+            await opt.set_viewport_size({"width": 1100, "height": 1400})
+            await opt.goto(f"chrome-extension://{EXT_ID}/options.html")
+            await opt.wait_for_timeout(900)
+            await opt.screenshot(path=os.path.join(OUT_DIR, "options.png"), full_page=True)
+            print(f"[i] 截图 {os.path.join(OUT_DIR, 'options.png')}")
 
         await ctx.close()
 

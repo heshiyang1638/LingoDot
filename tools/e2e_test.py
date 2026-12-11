@@ -114,13 +114,27 @@ async def main():
         EXT_ID = ext_id
         print(f"[i] 扩展已加载，id = {ext_id}")
 
+        test_model = os.environ.get("LMT_TEST_MODEL", "hy-mt3-1.8b")
+        test_concurrency = int(os.environ.get("LMT_TEST_CONCURRENCY", "8"))
+        await sw_eval(
+            ctx,
+            """async (s) => await chrome.storage.local.set({
+                model: s.model,
+                concurrency: s.concurrency,
+                targetLang: 'zh-CN',
+                timeoutSec: 180
+            })""",
+            {"model": test_model, "concurrency": test_concurrency},
+        )
+        print(f"[i] 测试模型：{test_model}，插件并发：{test_concurrency}")
+
         page = ctx.pages[0] if ctx.pages else await ctx.new_page()
         print(f"[i] 打开 {TARGET_URL}")
         await page.goto(TARGET_URL, wait_until="domcontentloaded", timeout=90000)
         await page.wait_for_timeout(2500)
         print(f"[i] 页面标题：{await page.title()}")
 
-        for sel in ["#sp-cc-accept", "#accept-all", "button:has-text('Accept All')", "input[name='accept']"]:
+        for sel in ["#sp-cc-accept", "#accept-all", "button:has-text('Accept All')", "input[name='accept']", "button:has-text('Continue shopping')"]:
             try:
                 loc = page.locator(sel).first
                 if await loc.count() and await loc.is_visible():

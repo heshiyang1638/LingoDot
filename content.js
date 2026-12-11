@@ -412,7 +412,7 @@
     if (busy) return { ok: false, error: '正在翻译中' };
     await loadSettings();
     if (!settings.model) {
-      toast('尚未选择模型，请先在扩展设置里选择 LM Studio 模型');
+      toast('尚未选择模型，请先在扩展设置里选择本地模型');
       return { ok: false, error: '未选择模型' };
     }
 

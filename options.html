@@ -101,7 +101,7 @@
 <body>
   <div class="wrap">
     <h1>译点 LingoDot</h1>
-    <p class="sub">本地模型网页翻译 · 所有请求只发往你本机的 LM Studio，不会上传到任何云端服务。</p>
+    <p class="sub">本地大模型网页翻译 · 支持 LM Studio / Ollama / llama.cpp / vLLM 等 OpenAI 兼容服务；所有请求只发往你填写的地址，不会上传到任何云端。</p>
 
     <div class="card">
       <h2>快捷预设</h2>
@@ -111,7 +111,7 @@
           <select id="presetSelect"></select>
           <button id="applyPreset" class="btn primary" type="button">应用并保存</button>
         </div>
-        <div class="desc">内置两套：质量优先（7B / 8k / 4 并发）、速度优先（1.8B / 16k / 8 并发）。应用后会立即写入设置。</div>
+        <div class="desc">内置两套 LM Studio 示例：质量优先（7B / 8k / 4 并发）、速度优先（1.8B / 16k / 8 并发）；用其他后端请保存自己的预设。</div>
       </div>
       <div class="field">
         <label class="name" for="presetName">保存当前设置为预设</label>
@@ -129,7 +129,7 @@
       <div class="field">
         <label class="name" for="endpoint">接口地址</label>
         <input id="endpoint" type="text" spellcheck="false" placeholder="http://127.0.0.1:1234/v1">
-        <div class="desc">LM Studio 默认是 http://127.0.0.1:1234/v1。填到 /v1 即可，程序会自动补全。</div>
+        <div class="desc">LM Studio 默认 http://127.0.0.1:1234/v1，Ollama 默认 http://127.0.0.1:11434/v1，llama.cpp 默认 http://127.0.0.1:8080/v1。填到 /v1 即可；非默认端口首次保存会请求访问权限。</div>
       </div>
       <div class="field">
         <label class="name" for="model">模型</label>
@@ -138,7 +138,7 @@
           <datalist id="modelList"></datalist>
           <button id="fetchModels" class="btn" type="button">获取已加载模型</button>
         </div>
-        <div class="desc">必须与 LM Studio 里已加载的模型 id 完全一致，点右侧按钮可自动获取。</div>
+        <div class="desc">必须与后端 <code>/v1/models</code> 返回的模型 id 完全一致，点右侧按钮可自动获取。</div>
       </div>
       <div class="actions">
         <button id="testBtn" class="btn" type="button">测试连接与翻译</button>
@@ -176,7 +176,7 @@
         <div class="field">
           <label class="name" for="concurrency">并发请求数</label>
           <input id="concurrency" type="number" min="1" max="8" step="1">
-          <div class="desc">与 LM Studio 的并行槽位保持一致。默认 4；1.8B 可开到 8，再高收益很小；7B 建议不超过 4。</div>
+          <div class="desc">与后端的并行槽位保持一致。LM Studio 演示：7B 用 4，1.8B 用 8；再高收益很小。</div>
         </div>
         <div class="field">
           <label class="name" for="temperature">温度</label>

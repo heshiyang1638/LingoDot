@@ -123,15 +123,15 @@ async function checkConnection() {
       conn.classList.add('ok');
       text.textContent = '已连接 · ' + r.models.length + ' 个模型';
       if (settings.model && r.models.length && r.models.indexOf(settings.model) === -1) {
-        setHint('注意：当前模型「' + settings.model + '」不在 LM Studio 已加载列表中');
+        setHint('注意：当前模型「' + settings.model + '」不在本地服务已加载列表中');
       }
     } else {
       throw new Error((r && r.error) || '连接失败');
     }
   } catch (e) {
     conn.classList.add('bad');
-    text.textContent = '未连接 LM Studio';
-    setHint('无法连接翻译服务，请确认 LM Studio 已启动并开启了本地服务器');
+    text.textContent = '未连接本地模型服务';
+    setHint('无法连接翻译服务，请确认本地模型服务已启动并允许扩展访问');
   }
 }
 

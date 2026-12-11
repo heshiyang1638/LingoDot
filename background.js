@@ -1,6 +1,6 @@
 /*
  * 本地模型网页翻译 —— 后台服务
- * 所有请求只发往本机 LM Studio（OpenAI 兼容接口），不经过任何云端。
+ * 所有请求只发往本机/局域网模型服务（OpenAI 兼容接口），不经过任何云端。
  */
 
 const DEFAULTS = {
@@ -276,7 +276,7 @@ async function chat(messages, settings, maxTokens) {
     if (e && e.name === 'AbortError') {
       throw new TranslationError('请求超时（' + settings.timeoutSec + ' 秒），模型可能仍在加载');
     }
-    throw new TranslationError('无法连接翻译服务，请确认 LM Studio 已启动并开启了本地服务器（' + normalizeBase(settings.endpoint) + '）');
+    throw new TranslationError('无法连接翻译服务，请确认本地模型服务已启动并允许扩展访问（' + normalizeBase(settings.endpoint) + '）');
   }
   clearTimeout(timer);
 

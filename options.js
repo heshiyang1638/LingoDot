@@ -21,7 +21,7 @@ const PRESET_FIELDS = ['model', 'targetLang', 'batchSegments', 'batchChars', 'co
 const BUILTIN_PRESETS = [
   {
     id: 'quality',
-    name: '质量优先 · 7B（8k / 4 并发）',
+    name: 'LM Studio · 质量优先 7B（8k / 4 并发）',
     values: {
       model: 'hy-mt3-7b',
       targetLang: 'zh-CN',
@@ -34,7 +34,7 @@ const BUILTIN_PRESETS = [
   },
   {
     id: 'speed',
-    name: '速度优先 · 1.8B（16k / 8 并发）',
+    name: 'LM Studio · 速度优先 1.8B（16k / 8 并发）',
     values: {
       model: 'hy-mt3-1.8b',
       targetLang: 'zh-CN',
@@ -57,15 +57,6 @@ function normalizeBase(url) {
   u = u.replace(/\/models$/i, '');
   if (!/\/v\d+$/i.test(u)) u += '/v1';
   return u;
-}
-
-function isLocalHost(url) {
-  try {
-    const u = new URL(url);
-    return u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '::1';
-  } catch (e) {
-    return false;
-  }
 }
 
 function originPattern(url) {
@@ -242,11 +233,12 @@ function showSave(text, ok) {
 }
 
 async function ensureOriginPermission(endpoint) {
-  if (isLocalHost(endpoint)) return true;
   const pattern = originPattern(endpoint);
   if (!pattern) return false;
   try {
-    // 已授权时直接返回 true；未授权会弹窗询问
+    // manifest 里已声明的本机端口会直接命中；其他端口会弹窗请求可选权限
+    const granted = await chrome.permissions.contains({ origins: [pattern] });
+    if (granted) return true;
     return await chrome.permissions.request({ origins: [pattern] });
   } catch (e) {
     return false;
