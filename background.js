@@ -787,11 +787,17 @@ async function listModels(settings) {
 
 /* ---------------- 角标 ---------------- */
 
+function ignorePromise(promise) {
+  // chrome.action 在 MV3 返回 Promise；标签页关闭后再设置角标会异步 reject，
+  // 必须显式吞掉，否则 Chrome 扩展页会累积 “No tab with id” 错误。
+  if (promise && typeof promise.catch === 'function') promise.catch(() => {});
+}
+
 function setBadge(tabId, text, color) {
   if (typeof tabId !== 'number') return;
   try {
-    chrome.action.setBadgeText({ tabId, text: text || '' });
-    if (color) chrome.action.setBadgeBackgroundColor({ tabId, color });
+    ignorePromise(chrome.action.setBadgeText({ tabId, text: text || '' }));
+    if (color) ignorePromise(chrome.action.setBadgeBackgroundColor({ tabId, color }));
   } catch (e) { /* ignore */ }
 }
 
