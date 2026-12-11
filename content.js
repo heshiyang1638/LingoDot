@@ -773,22 +773,63 @@
   /* ---------------- 划词翻译卡片 ---------------- */
 
   let popupEl = null;
+  let popupDrag = null;
+  let popupSeq = 0;
 
-  function showSelectionCard(source, output, rect, loading) {
-    if (!popupEl || !popupEl.isConnected) {
+  function showSelectionCard(source, output, rect, loading, reposition) {
+    const isNew = !popupEl || !popupEl.isConnected;
+    if (isNew) {
       popupEl = document.createElement('div');
       popupEl.id = 'lmt-popup';
       popupEl.className = 'lmt-pop';
       popupEl.innerHTML =
-        '<div class="lmt-pop-head"><span>本地模型翻译</span><button class="lmt-pop-close" type="button">×</button></div>' +
+        '<div class="lmt-pop-head"><span class="lmt-pop-title"><span class="lmt-pop-grip" aria-hidden="true">⠿</span>译点 LingoDot</span><button class="lmt-pop-close" type="button">×</button></div>' +
         '<div class="lmt-pop-body"><div class="lmt-pop-src"></div><div class="lmt-pop-out"></div></div>' +
         '<div class="lmt-pop-foot"><button class="lmt-pop-copy" type="button">复制译文</button></div>';
-      popupEl.querySelector('.lmt-pop-close').addEventListener('click', () => popupEl.remove());
+      const head = popupEl.querySelector('.lmt-pop-head');
+      popupEl.querySelector('.lmt-pop-close').addEventListener('click', () => {
+        popupSeq++;
+        popupDrag = null;
+        popupEl.remove();
+      });
       popupEl.querySelector('.lmt-pop-copy').addEventListener('click', () => {
         const text = popupEl.querySelector('.lmt-pop-out').textContent || '';
         navigator.clipboard.writeText(text).catch(() => {});
         popupEl.querySelector('.lmt-pop-copy').textContent = '已复制';
       });
+      head.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || e.target.closest('.lmt-pop-close')) return;
+        const box = popupEl.getBoundingClientRect();
+        popupDrag = {
+          pointerId: e.pointerId,
+          dx: e.clientX - box.left,
+          dy: e.clientY - box.top
+        };
+        popupEl.style.left = box.left + 'px';
+        popupEl.style.top = box.top + 'px';
+        popupEl.style.transform = 'none';
+        popupEl.classList.add('lmt-pop-dragging');
+        if (head.setPointerCapture) head.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      });
+      head.addEventListener('pointermove', (e) => {
+        if (!popupDrag || e.pointerId !== popupDrag.pointerId) return;
+        const width = popupEl.offsetWidth;
+        const height = popupEl.offsetHeight;
+        let left = e.clientX - popupDrag.dx;
+        let top = e.clientY - popupDrag.dy;
+        left = Math.max(8, Math.min(window.innerWidth - width - 8, left));
+        top = Math.max(8, Math.min(window.innerHeight - height - 8, top));
+        popupEl.style.left = left + 'px';
+        popupEl.style.top = top + 'px';
+      });
+      const endDrag = (e) => {
+        if (!popupDrag || (e && e.pointerId !== popupDrag.pointerId)) return;
+        popupDrag = null;
+        popupEl.classList.remove('lmt-pop-dragging');
+      };
+      head.addEventListener('pointerup', endDrag);
+      head.addEventListener('pointercancel', endDrag);
       document.documentElement.appendChild(popupEl);
     }
 
@@ -797,6 +838,8 @@
     outEl.textContent = output;
     outEl.classList.toggle('lmt-pop-loading', !!loading);
     popupEl.querySelector('.lmt-pop-copy').textContent = '复制译文';
+
+    if (!reposition && !isNew) return;
 
     if (rect && rect.width !== undefined) {
       const width = Math.min(420, window.innerWidth - 24);
@@ -810,6 +853,7 @@
       popupEl.style.left = left + 'px';
       popupEl.style.top = top + 'px';
       popupEl.style.width = width + 'px';
+      popupEl.style.transform = 'none';
     } else {
       popupEl.style.left = '50%';
       popupEl.style.top = '20%';
@@ -832,19 +876,23 @@
         rect = selection.getRangeAt(0).getBoundingClientRect();
       } catch (e) { /* ignore */ }
     }
-    showSelectionCard(clipped, '翻译中…', rect, true);
+    const seq = ++popupSeq;
+    showSelectionCard(clipped, '翻译中…', rect, true, true);
     await loadSettings();
+    if (seq !== popupSeq) return;
     try {
       const resp = await sendToBackground({
         type: 'LMT_TRANSLATE',
         segments: [clipped],
         context: { title: document.title, host: location.host }
       });
+      if (seq !== popupSeq) return;
       if (!resp || !resp.ok) throw new Error((resp && resp.error) || '翻译失败');
       const out = resp.translations && resp.translations[0] ? resp.translations[0] : '（空）';
-      showSelectionCard(clipped, out, rect, false);
+      showSelectionCard(clipped, out, rect, false, false);
     } catch (e) {
-      showSelectionCard(clipped, '翻译失败：' + (e && e.message ? e.message : e), rect, false);
+      if (seq !== popupSeq) return;
+      showSelectionCard(clipped, '翻译失败：' + (e && e.message ? e.message : e), rect, false, false);
     }
   }
 

@@ -222,6 +222,27 @@ html.lmt-marked .lmt-done {
   font-weight: 600;
   font-size: 12px;
   color: #374151;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#lmt-popup.lmt-pop-dragging .lmt-pop-head {
+  cursor: grabbing;
+}
+
+.lmt-pop-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.lmt-pop-grip {
+  color: #9ca3af;
+  font-size: 14px;
+  letter-spacing: -3px;
 }
 
 .lmt-pop-close {

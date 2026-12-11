@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "译点 LingoDot",
   "short_name": "译点",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "点一下，用本地 LM Studio 大模型翻译整个网页；译文只走本机，不上传云端。",
   "minimum_chrome_version": "105",
   "permissions": ["storage", "activeTab", "scripting", "contextMenus"],
