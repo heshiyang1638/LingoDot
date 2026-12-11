@@ -94,22 +94,26 @@
 
   function isAlreadyTarget(text) {
     const lang = settings.targetLang || 'zh-CN';
+    const letters = (text.match(/\p{L}/gu) || []).length;
+    if (!letters) return true;
+
     if (lang.startsWith('zh')) {
-      if (hasKana(text)) return false;
+      // 日文假名、韩文谚文必须继续翻译；不能因为“没有拉丁字母”就当成中文
+      if (hasKana(text) || /[\uac00-\ud7af]/.test(text)) return false;
       const han = (text.match(/[\u4e00-\u9fff]/g) || []).length;
-      const latin = (text.match(/[A-Za-z]/g) || []).length;
-      const letters = han + latin;
-      if (!letters) return true;
       return han / letters > 0.6;
     }
     if (lang === 'en') {
-      return !/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(text);
+      // 英语和法语/德语/西班牙语等共用拉丁字母，字符级无法可靠区分；
+      // 这里不跳过，交给模型逐段判断，避免多语言评论被漏翻。
+      return false;
     }
     if (lang === 'ja') {
-      return !/[A-Za-z\u4e00-\u9fff\uac00-\ud7af]/.test(text) && /[\u3040-\u30ff]/.test(text);
+      // 含汉字的日文仍是日文；只要出现假名且没有拉丁/韩文，就视为目标语言
+      return /[\u3040-\u30ff]/.test(text) && !/[A-Za-z\uac00-\ud7af]/.test(text);
     }
     if (lang === 'ko') {
-      return /[\uac00-\ud7af]/.test(text) && !/[A-Za-z\u4e00-\u9fff]/.test(text);
+      return /[\uac00-\ud7af]/.test(text) && !/[A-Za-z\u3040-\u30ff]/.test(text);
     }
     if (lang === 'ar') {
       return /[\u0600-\u06ff]/.test(text) && !/[A-Za-z\u4e00-\u9fff]/.test(text);
