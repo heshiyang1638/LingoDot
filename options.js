@@ -1,8 +1,10 @@
-/* 本地模型网页翻译 —— 设置页逻辑 */
+/* 译点 LingoDot —— 设置页逻辑 */
 
 const DEFAULTS = {
+  provider: 'local',
   endpoint: 'http://127.0.0.1:1234/v1',
   model: 'hy-mt3-7b',
+  deeplKey: '',
   targetLang: 'zh-CN',
   batchSegments: 30,
   batchChars: 1500,
@@ -14,15 +16,39 @@ const DEFAULTS = {
   ballEnabled: true
 };
 
+const PROVIDER_INFO = {
+  local: {
+    label: '本地模型（LM Studio / Ollama / llama.cpp）',
+    hint: '调用本机或局域网里的 OpenAI 兼容服务；文本默认不出本机。'
+  },
+  'bing-free': {
+    label: '微软翻译（免费，无需 Key）',
+    hint: '使用微软 Edge 的免费翻译端点；不需要 Key，稳定性和额度由微软控制。'
+  },
+  'google-free': {
+    label: 'Google 翻译（免费，无需 Key）',
+    hint: '使用 Google Chrome 词典扩展的免 Key 端点；速度快，但属于非官方接口，可能限流。'
+  },
+  mymemory: {
+    label: 'MyMemory（免费，无需 Key）',
+    hint: '免费公共翻译 API；匿名大约每天 5000 字符，单次文本上限约 500 字节。'
+  },
+  deepl: {
+    label: 'DeepL API（需要 Key）',
+    hint: '翻译质量好；免费版 Key 以 :fx 结尾，会自动走 api-free.deepl.com。'
+  }
+};
+
 const $ = (id) => document.getElementById(id);
 
-const PRESET_FIELDS = ['model', 'targetLang', 'batchSegments', 'batchChars', 'concurrency', 'temperature', 'timeoutSec'];
+const PRESET_FIELDS = ['provider', 'model', 'targetLang', 'batchSegments', 'batchChars', 'concurrency', 'temperature', 'timeoutSec'];
 
 const BUILTIN_PRESETS = [
   {
     id: 'quality',
     name: 'LM Studio · 质量优先 7B（8k / 4 并发）',
     values: {
+      provider: 'local',
       model: 'hy-mt3-7b',
       targetLang: 'zh-CN',
       batchSegments: 30,
@@ -36,6 +62,7 @@ const BUILTIN_PRESETS = [
     id: 'speed',
     name: 'LM Studio · 速度优先 1.8B（16k / 8 并发）',
     values: {
+      provider: 'local',
       model: 'hy-mt3-1.8b',
       targetLang: 'zh-CN',
       batchSegments: 30,
@@ -70,8 +97,10 @@ function originPattern(url) {
 
 function readForm() {
   return {
+    provider: $('provider').value || 'local',
     endpoint: normalizeBase($('endpoint').value),
     model: $('model').value.trim(),
+    deeplKey: $('deeplKey').value.trim(),
     targetLang: $('targetLang').value,
     batchSegments: clampInt($('batchSegments').value, 1, 80, 30),
     batchChars: clampInt($('batchChars').value, 200, 6000, 1500),
@@ -97,8 +126,10 @@ function clampFloat(v, min, max, fallback) {
 }
 
 function fillForm(s) {
+  $('provider').value = s.provider || 'local';
   $('endpoint').value = s.endpoint;
   $('model').value = s.model;
+  $('deeplKey').value = s.deeplKey || '';
   $('targetLang').value = s.targetLang || 'zh-CN';
   $('batchSegments').value = s.batchSegments;
   $('batchChars').value = s.batchChars;
@@ -108,6 +139,15 @@ function fillForm(s) {
   $('markTranslated').checked = !!s.markTranslated;
   $('autoTranslate').checked = !!s.autoTranslate;
   $('ballEnabled').checked = s.ballEnabled !== false;
+  syncProviderUI();
+}
+
+function syncProviderUI() {
+  const provider = $('provider').value || 'local';
+  const info = PROVIDER_INFO[provider] || PROVIDER_INFO.local;
+  $('providerHint').textContent = info.hint;
+  $('localFields').hidden = provider !== 'local';
+  $('deeplKeyField').hidden = provider !== 'deepl';
 }
 
 /* ---------------- 预设 ---------------- */
@@ -259,6 +299,10 @@ async function loadSettings() {
 
 async function fetchModels() {
   const settings = readForm();
+  if (settings.provider !== 'local') {
+    showResult('当前翻译源不需要模型列表；切回「本地模型」后再获取。');
+    return [];
+  }
   showResult('正在连接 ' + settings.endpoint + ' …');
   const allowed = await ensureOriginPermission(settings.endpoint);
   if (!allowed) {
@@ -300,20 +344,29 @@ async function fetchModels() {
 
 async function testTranslation() {
   const settings = readForm();
-  const allowed = await ensureOriginPermission(settings.endpoint);
-  if (!allowed) {
-    showResult('未获得访问 ' + settings.endpoint + ' 的权限，请先允许。', 'err');
+  if (settings.provider === 'local') {
+    const allowed = await ensureOriginPermission(settings.endpoint);
+    if (!allowed) {
+      showResult('未获得访问 ' + settings.endpoint + ' 的权限，请先允许。', 'err');
+      return;
+    }
+  }
+  if (settings.provider === 'deepl' && !settings.deeplKey) {
+    showResult('DeepL 需要 API Key，请先填写。', 'err');
     return;
   }
-  showResult('正在请求模型 ' + (settings.model || '默认模型') + ' …');
+  const providerName = (PROVIDER_INFO[settings.provider] || PROVIDER_INFO.local).label;
+  showResult('正在请求 ' + providerName + ' …');
   const started = Date.now();
   try {
     const r = await chrome.runtime.sendMessage({
       type: 'LMT_TRANSLATE',
       segments: ['Add to Basket', 'FREE delivery Monday, 15 December', 'Industry-leading noise cancellation'],
       settings: {
+        provider: settings.provider,
         endpoint: settings.endpoint,
         model: settings.model || undefined,
+        deeplKey: settings.deeplKey,
         temperature: settings.temperature,
         timeoutSec: settings.timeoutSec
       }
@@ -331,13 +384,20 @@ async function testTranslation() {
 
 async function save() {
   const settings = readForm();
-  const allowed = await ensureOriginPermission(settings.endpoint);
-  if (!allowed) {
-    showResult('未获得访问 ' + settings.endpoint + ' 的权限，请允许后再保存。', 'err');
+  if (settings.provider === 'local') {
+    const allowed = await ensureOriginPermission(settings.endpoint);
+    if (!allowed) {
+      showResult('未获得访问 ' + settings.endpoint + ' 的权限，请允许后再保存。', 'err');
+      return false;
+    }
+  }
+  if (settings.provider === 'deepl' && !settings.deeplKey) {
+    showResult('DeepL 需要 API Key，请先填写再保存。', 'err');
     return false;
   }
   await new Promise((r) => chrome.storage.local.set(settings, r));
-  showSave('已保存 · ' + settings.endpoint + ' · ' + (settings.model || '默认模型'), true);
+  const providerName = (PROVIDER_INFO[settings.provider] || PROVIDER_INFO.local).label;
+  showSave('已保存 · ' + providerName + (settings.provider === 'local' ? ' · ' + (settings.model || '默认模型') : ''), true);
   return true;
 }
 
@@ -358,6 +418,11 @@ $('clearCache').addEventListener('click', async () => {
   } catch (e) {
     showSave('清除失败：' + (e && e.message ? e.message : e), false);
   }
+});
+
+$('provider').addEventListener('change', () => {
+  syncProviderUI();
+  updatePresetSelection();
 });
 
 for (const id of ['model', 'targetLang', 'batchSegments', 'batchChars', 'concurrency', 'temperature', 'timeoutSec']) {

@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "译点 LingoDot",
   "short_name": "译点",
-  "version": "1.0.2",
-  "description": "点一下，用本地大模型翻译整个网页；支持 LM Studio / Ollama / llama.cpp，译文只走本机。",
+  "version": "1.1.0",
+  "description": "点一下，用本地或在线翻译源翻译整个网页；支持 LM Studio、Ollama、微软/Google/MyMemory、DeepL。",
   "homepage_url": "https://github.com/heshiyang1638/LingoDot",
   "minimum_chrome_version": "105",
   "permissions": ["storage", "activeTab", "scripting", "contextMenus"],
@@ -15,7 +15,12 @@
     "http://127.0.0.1:8080/*",
     "http://localhost:8080/*",
     "http://127.0.0.1:8000/*",
-    "http://localhost:8000/*"
+    "http://localhost:8000/*",
+    "https://edge.microsoft.com/*",
+    "https://clients5.google.com/*",
+    "https://api.mymemory.translated.net/*",
+    "https://api-free.deepl.com/*",
+    "https://api.deepl.com/*"
   ],
   "optional_host_permissions": [
     "http://*/*",
@@ -26,7 +31,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "本地模型网页翻译",
+    "default_title": "译点 LingoDot · 网页翻译",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",

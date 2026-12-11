@@ -101,7 +101,7 @@
 <body>
   <div class="wrap">
     <h1>译点 LingoDot</h1>
-    <p class="sub">本地大模型网页翻译 · 支持 LM Studio / Ollama / llama.cpp / vLLM 等 OpenAI 兼容服务；所有请求只发往你填写的地址，不会上传到任何云端。</p>
+    <p class="sub">本地与在线翻译源 · 本地支持 LM Studio / Ollama / llama.cpp 等 OpenAI 兼容服务；在线支持微软 / Google / MyMemory / DeepL。文本只发往你选择的翻译源。</p>
 
     <div class="card">
       <h2>快捷预设</h2>
@@ -120,25 +120,43 @@
           <button id="savePreset" class="btn" type="button">保存预设</button>
           <button id="deletePreset" class="btn" type="button">删除</button>
         </div>
-        <div class="desc">只保存模型、语言、批次、并发、温度和超时；接口地址不变。</div>
+        <div class="desc">会保存翻译源、模型、语言、批次、并发、温度和超时；不保存接口地址和 DeepL Key。</div>
       </div>
     </div>
 
     <div class="card">
-      <h2>翻译服务</h2>
+      <h2>翻译源</h2>
       <div class="field">
-        <label class="name" for="endpoint">接口地址</label>
-        <input id="endpoint" type="text" spellcheck="false" placeholder="http://127.0.0.1:1234/v1">
-        <div class="desc">LM Studio 默认 http://127.0.0.1:1234/v1，Ollama 默认 http://127.0.0.1:11434/v1，llama.cpp 默认 http://127.0.0.1:8080/v1。填到 /v1 即可；非默认端口首次保存会请求访问权限。</div>
+        <label class="name" for="provider">使用哪个翻译源</label>
+        <select id="provider">
+          <option value="local">本地模型（LM Studio / Ollama / llama.cpp）</option>
+          <option value="bing-free">微软翻译（免费，无需 Key）</option>
+          <option value="google-free">Google 翻译（免费，无需 Key）</option>
+          <option value="mymemory">MyMemory（免费，无需 Key）</option>
+          <option value="deepl">DeepL API（需要 Key）</option>
+        </select>
+        <div id="providerHint" class="desc"></div>
       </div>
-      <div class="field">
-        <label class="name" for="model">模型</label>
-        <div class="inline">
-          <input id="model" type="text" list="modelList" spellcheck="false" placeholder="hy-mt3-7b">
-          <datalist id="modelList"></datalist>
-          <button id="fetchModels" class="btn" type="button">获取已加载模型</button>
+      <div class="field" id="deeplKeyField" hidden>
+        <label class="name" for="deeplKey">DeepL API Key</label>
+        <input id="deeplKey" type="password" spellcheck="false" autocomplete="off" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx:fx">
+        <div class="desc">免费版 Key 以 <code>:fx</code> 结尾，会自动使用 api-free.deepl.com；Key 只保存在本机扩展存储里。</div>
+      </div>
+      <div id="localFields">
+        <div class="field">
+          <label class="name" for="endpoint">接口地址</label>
+          <input id="endpoint" type="text" spellcheck="false" placeholder="http://127.0.0.1:1234/v1">
+          <div class="desc">LM Studio 默认 http://127.0.0.1:1234/v1，Ollama 默认 http://127.0.0.1:11434/v1，llama.cpp 默认 http://127.0.0.1:8080/v1。填到 /v1 即可；非默认端口首次保存会请求访问权限。</div>
         </div>
-        <div class="desc">必须与后端 <code>/v1/models</code> 返回的模型 id 完全一致，点右侧按钮可自动获取。</div>
+        <div class="field">
+          <label class="name" for="model">模型</label>
+          <div class="inline">
+            <input id="model" type="text" list="modelList" spellcheck="false" placeholder="hy-mt3-7b">
+            <datalist id="modelList"></datalist>
+            <button id="fetchModels" class="btn" type="button">获取已加载模型</button>
+          </div>
+          <div class="desc">必须与后端 <code>/v1/models</code> 返回的模型 id 完全一致，点右侧按钮可自动获取。</div>
+        </div>
       </div>
       <div class="actions">
         <button id="testBtn" class="btn" type="button">测试连接与翻译</button>
@@ -176,7 +194,7 @@
         <div class="field">
           <label class="name" for="concurrency">并发请求数</label>
           <input id="concurrency" type="number" min="1" max="8" step="1">
-          <div class="desc">与后端的并行槽位保持一致。LM Studio 演示：7B 用 4，1.8B 用 8；再高收益很小。</div>
+          <div class="desc">本地模型需与后端并行槽位一致；在线免费源会自动降低并发保护接口。默认 4。</div>
         </div>
         <div class="field">
           <label class="name" for="temperature">温度</label>

@@ -7,7 +7,9 @@
     TARGET_LANG   目标语言，默认 zh-CN
     TARGET_URL    要截图的页面，默认随目标语言选择 MDN 的英文/中文 Fetch 页面
     SHOT_PREFIX   输出文件名前缀，默认 site（生成 site-before.png / site-after.png）
-    WITH_OPTIONS  设为 1 时额外生成设置页截图 options.png
+    PROVIDER      翻译源，默认 local；可设为 bing-free / google-free / mymemory / deepl
+    WITH_OPTIONS  设为 1 时额外生成设置页截图；本地源为 options.png，在线源为 options-online.png
+    OPTIONS_ONLY  设为 1 时只生成设置页截图，不打开网页
 """
 
 import asyncio
@@ -28,7 +30,9 @@ DEFAULT_URL = (
 )
 TARGET_URL = os.environ.get("TARGET_URL", DEFAULT_URL)
 SHOT_PREFIX = os.environ.get("SHOT_PREFIX", "site")
+PROVIDER = os.environ.get("PROVIDER", "local")
 WITH_OPTIONS = os.environ.get("WITH_OPTIONS", "0") == "1"
+OPTIONS_ONLY = os.environ.get("OPTIONS_ONLY", "0") == "1"
 EXT_ID = ""
 
 
@@ -61,6 +65,22 @@ async def sw_eval(ctx, script, arg=None):
     return await worker.evaluate(script, arg)
 
 
+async def capture_options(ctx):
+    await sw_eval(
+        ctx,
+        "async () => await chrome.storage.local.set({targetLang:'zh-CN'})",
+    )
+    opt = await ctx.new_page()
+    await opt.set_viewport_size({"width": 1100, "height": 1400})
+    await opt.goto(f"chrome-extension://{EXT_ID}/options.html")
+    await opt.wait_for_timeout(900)
+    shot_name = "options.png" if PROVIDER == "local" else "options-online.png"
+    shot_path = os.path.join(OUT_DIR, shot_name)
+    await opt.screenshot(path=shot_path, full_page=True)
+    print(f"[i] 截图 {shot_path}")
+    await opt.close()
+
+
 async def main():
     global EXT_ID
     profile = tempfile.mkdtemp(prefix="lmt-shots-profile-")
@@ -84,9 +104,14 @@ async def main():
         EXT_ID = worker.url.split("/")[2]
         await sw_eval(
             ctx,
-            "async (lang) => await chrome.storage.local.set({model:'hy-mt3-1.8b', concurrency:8, targetLang:lang, batchSegments:30, batchChars:1500, temperature:0.1, timeoutSec:180})",
-            TARGET_LANG,
+            "async (s) => await chrome.storage.local.set({provider:s.provider, model:'hy-mt3-1.8b', concurrency:s.concurrency, targetLang:s.lang, batchSegments:30, batchChars:1500, temperature:0.1, timeoutSec:180})",
+            {"provider": PROVIDER, "lang": TARGET_LANG, "concurrency": 8 if PROVIDER == "local" else 4},
         )
+
+        if OPTIONS_ONLY:
+            await capture_options(ctx)
+            await ctx.close()
+            return
 
         page = ctx.pages[0] if ctx.pages else await ctx.new_page()
         await page.goto(TARGET_URL, wait_until="domcontentloaded", timeout=90000)
@@ -151,16 +176,7 @@ async def main():
             pass
 
         if WITH_OPTIONS:
-            await sw_eval(
-                ctx,
-                "async () => await chrome.storage.local.set({targetLang:'zh-CN'})",
-            )
-            opt = await ctx.new_page()
-            await opt.set_viewport_size({"width": 1100, "height": 1400})
-            await opt.goto(f"chrome-extension://{EXT_ID}/options.html")
-            await opt.wait_for_timeout(900)
-            await opt.screenshot(path=os.path.join(OUT_DIR, "options.png"), full_page=True)
-            print(f"[i] 截图 {os.path.join(OUT_DIR, 'options.png')}")
+            await capture_options(ctx)
 
         await ctx.close()
 

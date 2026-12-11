@@ -1,11 +1,13 @@
 /*
- * 本地模型网页翻译 —— 后台服务
- * 所有请求只发往本机/局域网模型服务（OpenAI 兼容接口），不经过任何云端。
+ * 网页翻译 —— 后台服务
+ * 支持本地 OpenAI 兼容服务，以及微软 / Google / MyMemory / DeepL 在线翻译源。
  */
 
 const DEFAULTS = {
+  provider: 'local',
   endpoint: 'http://127.0.0.1:1234/v1',
   model: 'hy-mt3-7b',
+  deeplKey: '',
   targetLang: 'zh-CN',
   batchSegments: 30,
   batchChars: 1500,
@@ -17,6 +19,17 @@ const DEFAULTS = {
   ballEnabled: true
 };
 
+const PROVIDER_LABELS = {
+  local: '本地模型',
+  'bing-free': '微软翻译（免费）',
+  'google-free': 'Google 翻译（免费）',
+  mymemory: 'MyMemory（免费）',
+  deepl: 'DeepL API'
+};
+
+const PROVIDER_ORDER = ['local', 'bing-free', 'google-free', 'mymemory', 'deepl'];
+
+
 const LANG_LABELS = {
   'zh-CN': '简体中文（Simplified Chinese）',
   'zh-TW': '繁體中文（Traditional Chinese）',
@@ -27,6 +40,30 @@ const LANG_LABELS = {
   fr: 'Français（French）',
   es: 'Español（Spanish）',
   ru: 'Русский（Russian）'
+};
+
+const MS_LANG = {
+  'zh-CN': 'zh-Hans',
+  'zh-TW': 'zh-Hant',
+  en: 'en',
+  ja: 'ja',
+  ko: 'ko',
+  de: 'de',
+  fr: 'fr',
+  es: 'es',
+  ru: 'ru'
+};
+
+const DEEPL_LANG = {
+  'zh-CN': 'ZH-HANS',
+  'zh-TW': 'ZH-HANT',
+  en: 'EN-US',
+  ja: 'JA',
+  ko: 'KO',
+  de: 'DE',
+  fr: 'FR',
+  es: 'ES',
+  ru: 'RU'
 };
 
 const SEP = '@@@';
@@ -65,9 +102,16 @@ function openCacheDb() {
   return cacheDbPromise;
 }
 
+function providerOf(settings) {
+  const id = settings && settings.provider;
+  return PROVIDER_ORDER.includes(id) ? id : 'local';
+}
+
 function cacheKey(text, settings, ctx) {
   const page = ctx ? ((ctx.host || '') + '\u0002' + (ctx.title || '')) : '';
-  return [CACHE_VERSION, settings.model || '', settings.targetLang || '', page, text].join('\u0001');
+  const provider = providerOf(settings);
+  const model = provider === 'local' ? (settings.model || '') : '';
+  return [CACHE_VERSION, provider, model, settings.targetLang || '', page, text].join('\u0001');
 }
 
 async function cacheGetMany(keys) {
@@ -301,6 +345,247 @@ async function chat(messages, settings, maxTokens) {
   return content;
 }
 
+/* ---------------- 在线翻译源 ---------------- */
+
+async function fetchWithTimeout(url, options, settings, label) {
+  const controller = new AbortController();
+  const seconds = Math.max(10, Number(settings.timeoutSec) || 180);
+  const timer = setTimeout(() => controller.abort(), seconds * 1000);
+  try {
+    return await fetch(url, Object.assign({}, options, { signal: controller.signal }));
+  } catch (e) {
+    if (e && e.name === 'AbortError') {
+      throw new TranslationError(label + '请求超时（' + seconds + ' 秒），请稍后重试或换一个翻译源');
+    }
+    throw new TranslationError('无法连接' + label + '，请检查网络或换一个翻译源');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function onlineHttpError(label, resp) {
+  let detail = '';
+  try {
+    detail = (await resp.text()).slice(0, 300);
+  } catch (e) { /* ignore */ }
+  return new TranslationError(label + '返回 HTTP ' + resp.status + (detail ? '：' + detail : ''));
+}
+
+function chunkBy(list, maxItems, maxChars) {
+  const chunks = [];
+  let current = [];
+  let size = 0;
+  for (const text of list) {
+    if (current.length && (current.length >= maxItems || size + text.length > maxChars)) {
+      chunks.push(current);
+      current = [];
+      size = 0;
+    }
+    current.push(text);
+    size += text.length;
+  }
+  if (current.length) chunks.push(current);
+  return chunks;
+}
+
+function splitTextByBytes(text, maxBytes) {
+  const parts = [];
+  let current = '';
+  for (const ch of String(text)) {
+    if (current && new TextEncoder().encode(current + ch).length > maxBytes) {
+      parts.push(current);
+      current = ch;
+    } else {
+      current += ch;
+    }
+  }
+  if (current) parts.push(current);
+  return parts;
+}
+
+function textFromRow(row) {
+  if (typeof row === 'string') return row;
+  if (Array.isArray(row) && typeof row[0] === 'string') return row[0];
+  return '';
+}
+
+async function translateBingFree(list, settings) {
+  const target = MS_LANG[settings.targetLang] || settings.targetLang || 'zh-Hans';
+  const chunks = chunkBy(list, 50, 45000);
+  const out = [];
+  for (const chunk of chunks) {
+    const url = 'https://edge.microsoft.com/translate/translatetext?to=' +
+      encodeURIComponent(target) + '&isEnterpriseClient=false';
+    const resp = await fetchWithTimeout(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(chunk)
+    }, settings, '微软翻译');
+    if (!resp.ok) throw await onlineHttpError('微软翻译', resp);
+    let data;
+    try {
+      data = await resp.json();
+    } catch (e) {
+      throw new TranslationError('微软翻译返回的不是合法 JSON，接口可能已变更');
+    }
+    if (!Array.isArray(data) || data.length !== chunk.length) {
+      throw new TranslationError('微软翻译返回的段数不一致，请稍后重试或换一个翻译源');
+    }
+    for (const row of data) {
+      const text = row && Array.isArray(row.translations) && row.translations[0]
+        ? row.translations[0].text
+        : '';
+      if (typeof text !== 'string' || !text.trim()) {
+        throw new TranslationError('微软翻译返回了空内容，接口可能被限流');
+      }
+      out.push(text);
+    }
+  }
+  return out;
+}
+
+async function translateGoogleFree(list, settings) {
+  const target = settings.targetLang || 'zh-CN';
+  const chunks = [];
+  let current = [];
+  let size = 0;
+  for (const text of list) {
+    const cost = encodeURIComponent(text).length + 8;
+    if (current.length && (current.length >= 15 || size + cost > 6000)) {
+      chunks.push(current);
+      current = [];
+      size = 0;
+    }
+    current.push(text);
+    size += cost;
+  }
+  if (current.length) chunks.push(current);
+
+  const out = [];
+  for (const chunk of chunks) {
+    const params = new URLSearchParams({ client: 'dict-chrome-ex', sl: 'auto', tl: target });
+    for (const text of chunk) params.append('q', text);
+    const resp = await fetchWithTimeout(
+      'https://clients5.google.com/translate_a/t?' + params.toString(),
+      { method: 'GET' },
+      settings,
+      'Google 翻译'
+    );
+    if (!resp.ok) throw await onlineHttpError('Google 翻译', resp);
+    let data;
+    try {
+      data = await resp.json();
+    } catch (e) {
+      throw new TranslationError('Google 翻译返回的不是合法 JSON，接口可能已变更');
+    }
+    if (!Array.isArray(data) || data.length !== chunk.length) {
+      throw new TranslationError('Google 翻译返回的段数不一致，请稍后重试或换一个翻译源');
+    }
+    for (const row of data) {
+      const text = textFromRow(row);
+      if (!text || !String(text).trim()) {
+        throw new TranslationError('Google 翻译返回了空内容，接口可能被限流');
+      }
+      out.push(text);
+    }
+  }
+  return out;
+}
+
+async function translateMyMemory(list, settings) {
+  const target = settings.targetLang || 'zh-CN';
+  const result = new Array(list.length);
+  let cursor = 0;
+
+  async function worker() {
+    while (true) {
+      const index = cursor++;
+      if (index >= list.length) return;
+      const pieces = splitTextByBytes(list[index], 450);
+      let translated = '';
+      for (const piece of pieces) {
+        const params = new URLSearchParams({
+          q: piece,
+          langpair: 'Autodetect|' + target
+        });
+        const resp = await fetchWithTimeout(
+          'https://api.mymemory.translated.net/get?' + params.toString(),
+          { method: 'GET' },
+          settings,
+          'MyMemory'
+        );
+        if (!resp.ok) throw await onlineHttpError('MyMemory', resp);
+        let data;
+        try {
+          data = await resp.json();
+        } catch (e) {
+          throw new TranslationError('MyMemory 返回的不是合法 JSON，接口可能已变更');
+        }
+        const status = Number(data && data.responseStatus);
+        const text = data && data.responseData && data.responseData.translatedText;
+        if (status !== 200 || typeof text !== 'string' || /INVALID SOURCE LANGUAGE|MYMEMORY WARNING/i.test(text)) {
+          throw new TranslationError('MyMemory 免费额度可能已用完或语言不支持，请换一个翻译源');
+        }
+        translated += text;
+      }
+      result[index] = translated;
+    }
+  }
+
+  const workers = Math.min(2, list.length);
+  await Promise.all(Array.from({ length: workers }, () => worker()));
+  return result;
+}
+
+async function translateDeepL(list, settings) {
+  const key = String(settings.deeplKey || '').trim();
+  if (!key) throw new TranslationError('请先在扩展设置里填写 DeepL API Key');
+  const target = DEEPL_LANG[settings.targetLang] || 'ZH-HANS';
+  const base = key.endsWith(':fx') ? 'https://api-free.deepl.com' : 'https://api.deepl.com';
+  const chunks = chunkBy(list, 50, 40000);
+  const out = [];
+  for (const chunk of chunks) {
+    const body = new URLSearchParams();
+    body.set('target_lang', target);
+    body.set('preserve_formatting', '1');
+    for (const text of chunk) body.append('text', text);
+    const resp = await fetchWithTimeout(base + '/v2/translate', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Authorization': 'DeepL-Auth-Key ' + key
+      },
+      body: body.toString()
+    }, settings, 'DeepL');
+    if (!resp.ok) throw await onlineHttpError('DeepL', resp);
+    let data;
+    try {
+      data = await resp.json();
+    } catch (e) {
+      throw new TranslationError('DeepL 返回的不是合法 JSON，接口可能已变更');
+    }
+    const translations = data && data.translations;
+    if (!Array.isArray(translations) || translations.length !== chunk.length) {
+      throw new TranslationError('DeepL 返回的段数不一致，请稍后重试');
+    }
+    for (const item of translations) {
+      if (!item || typeof item.text !== 'string' || !item.text.trim()) {
+        throw new TranslationError('DeepL 返回了空内容，请检查 Key 和额度');
+      }
+      out.push(item.text);
+    }
+  }
+  return out;
+}
+
+async function translateOnlineSegments(segments, settings, provider) {
+  if (provider === 'bing-free') return translateBingFree(segments, settings);
+  if (provider === 'google-free') return translateGoogleFree(segments, settings);
+  if (provider === 'mymemory') return translateMyMemory(segments, settings);
+  if (provider === 'deepl') return translateDeepL(segments, settings);
+  throw new TranslationError('未知的翻译源：' + provider);
+}
+
 /* ---------------- 解析与容错 ---------------- */
 
 function cleanOutput(s) {
@@ -321,6 +606,11 @@ async function translateSegments(segments, settings, ctx, retried) {
   const list = (segments || []).map((s) => String(s == null ? '' : s));
   const count = list.length;
   if (count === 0) return [];
+
+  const provider = providerOf(settings);
+  if (provider !== 'local') {
+    return translateOnlineSegments(list, settings, provider);
+  }
 
   const totalChars = list.reduce((n, s) => n + s.length, 0);
   const maxTokens = Math.min(6144, Math.max(256, Math.round(200 + totalChars * 1.8 + count * 14)));
@@ -402,6 +692,7 @@ async function translateWithCache(segments, settings, ctx) {
 /* ---------------- 模型列表 ---------------- */
 
 async function listModels(settings) {
+  if (providerOf(settings) !== 'local') return [];
   const url = normalizeBase(settings.endpoint) + '/models';
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
@@ -473,7 +764,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     (async () => {
       const settings = Object.assign({}, await getSettings(), msg.settings || {});
       const models = await listModels(settings);
-      sendResponse({ ok: true, models: models });
+      sendResponse({ ok: true, models: models, provider: providerOf(settings) });
     })().catch((e) => sendResponse({ ok: false, error: (e && e.message) || String(e) }));
     return true;
   }

@@ -1,5 +1,5 @@
 /*
- * 本地模型网页翻译 —— 内容脚本
+ * 网页翻译 —— 内容脚本
  * 负责：提取页面文本 → 分批送翻译 → 把译文写回 DOM → 支持一键还原。
  */
 
@@ -8,6 +8,7 @@
   window.__LMT_CONTENT__ = true;
 
   const DEFAULTS = {
+    provider: 'local',
     endpoint: 'http://127.0.0.1:1234/v1',
     model: 'hy-mt3-7b',
     targetLang: 'zh-CN',
@@ -399,7 +400,9 @@
       }
     };
 
-    const workers = Math.max(1, Math.min(8, Number(settings.concurrency) || 4));
+    const provider = settings.provider || 'local';
+    const maxWorkers = provider === 'mymemory' ? 2 : (provider === 'local' ? 8 : 4);
+    const workers = Math.max(1, Math.min(maxWorkers, Number(settings.concurrency) || 4));
     const list = [];
     for (let i = 0; i < Math.min(workers, batches.length); i++) list.push(worker());
     await Promise.all(list);
@@ -411,7 +414,7 @@
     const silent = !!(options && options.silent);
     if (busy) return { ok: false, error: '正在翻译中' };
     await loadSettings();
-    if (!settings.model) {
+    if ((settings.provider || 'local') === 'local' && !settings.model) {
       toast('尚未选择模型，请先在扩展设置里选择本地模型');
       return { ok: false, error: '未选择模型' };
     }
@@ -562,7 +565,7 @@
     ballHost = document.createElement('div');
     ballHost.id = 'lmt-ball-host';
     ballHost.innerHTML =
-      '<div class="lmt-ball" role="button" tabindex="0" aria-label="本地模型网页翻译">' +
+      '<div class="lmt-ball" role="button" tabindex="0" aria-label="译点网页翻译">' +
       '<div class="lmt-ball-ring"></div>' +
       '<div class="lmt-ball-core"></div>' +
       '<span class="lmt-ball-label">译</span>' +
@@ -906,6 +909,7 @@
       total: stats.total,
       translated: stats.translated,
       error: stats.error,
+      provider: settings.provider || 'local',
       model: settings.model,
       targetLang: settings.targetLang
     };

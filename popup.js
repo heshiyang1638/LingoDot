@@ -1,10 +1,20 @@
-/* 本地模型网页翻译 —— 弹窗逻辑 */
+/* 译点 LingoDot —— 弹窗逻辑 */
 
 const DEFAULTS = {
+  provider: 'local',
   endpoint: 'http://127.0.0.1:1234/v1',
   model: 'hy-mt3-7b',
+  deeplKey: '',
   targetLang: 'zh-CN',
   markTranslated: false
+};
+
+const PROVIDER_LABELS = {
+  local: '本地模型',
+  'bing-free': '微软翻译（免费）',
+  'google-free': 'Google 翻译（免费）',
+  mymemory: 'MyMemory（免费）',
+  deepl: 'DeepL API'
 };
 
 const $ = (id) => document.getElementById(id);
@@ -51,14 +61,22 @@ async function ensureContent() {
 }
 
 function renderSettings() {
+  const provider = settings.provider || 'local';
   $('lang').value = settings.targetLang || 'zh-CN';
-  $('modelName').textContent = settings.model || '未选择模型';
-  try {
-    const u = new URL(settings.endpoint);
-    const path = u.pathname.replace(/\/+$/, '');
-    $('endpoint').textContent = u.host + (path && path !== '/' ? path : '');
-  } catch (e) {
-    $('endpoint').textContent = settings.endpoint || '';
+  if (provider === 'local') {
+    $('modelName').textContent = settings.model || '未选择模型';
+    try {
+      const u = new URL(settings.endpoint);
+      const path = u.pathname.replace(/\/+$/, '');
+      $('endpoint').textContent = u.host + (path && path !== '/' ? path : '');
+    } catch (e) {
+      $('endpoint').textContent = settings.endpoint || '';
+    }
+  } else {
+    $('modelName').textContent = PROVIDER_LABELS[provider] || provider;
+    $('endpoint').textContent = provider === 'deepl'
+      ? 'api-free.deepl.com'
+      : (provider === 'bing-free' ? 'edge.microsoft.com' : (provider === 'google-free' ? 'clients5.google.com' : 'mymemory.translated.net'));
   }
 }
 
@@ -117,6 +135,21 @@ async function checkConnection() {
   const text = $('connText');
   conn.className = 'conn';
   text.textContent = '检测中…';
+
+  const provider = settings.provider || 'local';
+  if (provider !== 'local') {
+    if (provider === 'deepl' && !settings.deeplKey) {
+      conn.classList.add('bad');
+      text.textContent = '未配置 DeepL Key';
+      setHint('请到设置页填写 DeepL API Key，或换一个免 Key 的在线翻译源');
+      return;
+    }
+    conn.classList.add('ok');
+    text.textContent = '在线翻译源';
+    setHint('当前使用「' + (PROVIDER_LABELS[provider] || provider) + '」，不依赖本地模型');
+    return;
+  }
+
   try {
     const r = await chrome.runtime.sendMessage({ type: 'LMT_GET_MODELS' });
     if (r && r.ok) {
