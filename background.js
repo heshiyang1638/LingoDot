@@ -1,0 +1,564 @@
+/*
+ * 本地模型网页翻译 —— 后台服务
+ * 所有请求只发往本机 LM Studio（OpenAI 兼容接口），不经过任何云端。
+ */
+
+const DEFAULTS = {
+  endpoint: 'http://127.0.0.1:1234/v1',
+  model: 'hy-mt3-7b',
+  targetLang: 'zh-CN',
+  batchSegments: 30,
+  batchChars: 1500,
+  concurrency: 4,
+  temperature: 0.1,
+  timeoutSec: 180,
+  markTranslated: false,
+  autoTranslate: false,
+  ballEnabled: true
+};
+
+const LANG_LABELS = {
+  'zh-CN': '简体中文（Simplified Chinese）',
+  'zh-TW': '繁體中文（Traditional Chinese）',
+  en: 'English',
+  ja: '日本語（Japanese）',
+  ko: '한국어（Korean）',
+  de: 'Deutsch（German）',
+  fr: 'Français（French）',
+  es: 'Español（Spanish）',
+  ru: 'Русский（Russian）'
+};
+
+const SEP = '@@@';
+
+/* ---------------- 译文缓存（IndexedDB，跨页面/跨会话） ---------------- */
+
+const CACHE_DB = 'lmt-cache';
+const CACHE_STORE = 'translations';
+const CACHE_VERSION = 'v1';
+const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const CACHE_MAX_ENTRIES = 20000;
+const CACHE_TRIM_TO = 18000;
+let cacheDbPromise = null;
+
+function openCacheDb() {
+  if (cacheDbPromise) return cacheDbPromise;
+  cacheDbPromise = new Promise((resolve) => {
+    let req;
+    try {
+      req = indexedDB.open(CACHE_DB, 1);
+    } catch (e) {
+      resolve(null);
+      return;
+    }
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(CACHE_STORE)) {
+        const store = db.createObjectStore(CACHE_STORE, { keyPath: 'k' });
+        store.createIndex('t', 't');
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => resolve(null);
+    req.onblocked = () => resolve(null);
+  });
+  return cacheDbPromise;
+}
+
+function cacheKey(text, settings, ctx) {
+  const page = ctx ? ((ctx.host || '') + '\u0002' + (ctx.title || '')) : '';
+  return [CACHE_VERSION, settings.model || '', settings.targetLang || '', page, text].join('\u0001');
+}
+
+async function cacheGetMany(keys) {
+  const out = new Map();
+  const db = await openCacheDb();
+  if (!db || !keys.length) return out;
+  try {
+    await new Promise((resolve) => {
+      const tx = db.transaction(CACHE_STORE, 'readonly');
+      const store = tx.objectStore(CACHE_STORE);
+      let left = keys.length;
+      const done = () => {
+        if (--left <= 0) resolve();
+      };
+      for (const key of keys) {
+        const req = store.get(key);
+        req.onsuccess = () => {
+          if (req.result && typeof req.result.v === 'string') out.set(key, req.result.v);
+          done();
+        };
+        req.onerror = done;
+      }
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    });
+  } catch (e) {
+    /* 缓存不可用时静默降级 */
+  }
+  return out;
+}
+
+async function cachePutMany(entries) {
+  if (!entries.length) return;
+  const db = await openCacheDb();
+  if (!db) return;
+  try {
+    await new Promise((resolve) => {
+      const tx = db.transaction(CACHE_STORE, 'readwrite');
+      const store = tx.objectStore(CACHE_STORE);
+      const now = Date.now();
+      for (const entry of entries) store.put({ k: entry.k, v: entry.v, t: now });
+      tx.oncomplete = resolve;
+      tx.onerror = resolve;
+      tx.onabort = resolve;
+    });
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+async function clearCache() {
+  const db = await openCacheDb();
+  if (!db) return 0;
+  return new Promise((resolve) => {
+    let count = 0;
+    try {
+      const tx = db.transaction(CACHE_STORE, 'readwrite');
+      const store = tx.objectStore(CACHE_STORE);
+      const countReq = store.count();
+      countReq.onsuccess = () => {
+        count = countReq.result || 0;
+        store.clear();
+      };
+      tx.oncomplete = () => resolve(count);
+      tx.onerror = () => resolve(0);
+      tx.onabort = () => resolve(0);
+    } catch (e) {
+      resolve(0);
+    }
+  });
+}
+
+async function pruneCache() {
+  const db = await openCacheDb();
+  if (!db) return;
+  try {
+    const tx = db.transaction(CACHE_STORE, 'readwrite');
+    const store = tx.objectStore(CACHE_STORE);
+    const index = store.index('t');
+    const cutoff = Date.now() - CACHE_TTL_MS;
+    const req = index.openCursor();
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (!cursor) return;
+      if (cursor.value && cursor.value.t < cutoff) cursor.delete();
+      cursor.continue();
+    };
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+async function trimCache() {
+  const db = await openCacheDb();
+  if (!db) return;
+  try {
+    const count = await new Promise((resolve) => {
+      const tx = db.transaction(CACHE_STORE, 'readonly');
+      const req = tx.objectStore(CACHE_STORE).count();
+      req.onsuccess = () => resolve(req.result || 0);
+      req.onerror = () => resolve(0);
+      tx.onerror = () => resolve(0);
+      tx.onabort = () => resolve(0);
+    });
+    if (count <= CACHE_MAX_ENTRIES) return;
+
+    let left = count - CACHE_TRIM_TO;
+    await new Promise((resolve) => {
+      const tx = db.transaction(CACHE_STORE, 'readwrite');
+      const index = tx.objectStore(CACHE_STORE).index('t');
+      const req = index.openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor || left <= 0) return;
+        cursor.delete();
+        left--;
+        cursor.continue();
+      };
+      tx.oncomplete = resolve;
+      tx.onerror = resolve;
+      tx.onabort = resolve;
+    });
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+setTimeout(() => {
+  pruneCache();
+  trimCache();
+}, 8000);
+
+class TranslationError extends Error {
+  constructor(message, fatal) {
+    super(message);
+    this.name = 'TranslationError';
+    this.fatal = fatal !== false;
+  }
+}
+
+/* ---------------- 配置 ---------------- */
+
+function normalizeBase(url) {
+  let u = String(url || '').trim();
+  if (!u) u = DEFAULTS.endpoint;
+  u = u.replace(/\/+$/, '');
+  u = u.replace(/\/chat\/completions$/i, '');
+  u = u.replace(/\/models$/i, '');
+  if (!/\/v\d+$/i.test(u)) u += '/v1';
+  return u;
+}
+
+function getSettings() {
+  return new Promise((resolve) => {
+    chrome.storage.local.get(DEFAULTS, (v) => {
+      const merged = Object.assign({}, DEFAULTS, v || {});
+      merged.endpoint = normalizeBase(merged.endpoint);
+      resolve(merged);
+    });
+  });
+}
+
+/* ---------------- 提示词 ---------------- */
+
+function buildSystemPrompt(count, settings, ctx) {
+  const lang = LANG_LABELS[settings.targetLang] || settings.targetLang;
+  const page = ctx && ctx.title
+    ? '页面背景（仅用于把握术语，不要翻译也不要输出）：标题「' + ctx.title + '」，站点 ' + (ctx.host || '') + '。'
+    : '';
+  return [
+    '你是一名专业的网页本地化翻译引擎，把网页文本翻译成' + lang + '。',
+    page,
+    '用户消息包含 ' + count + ' 段网页文本，段与段之间用单独一行的 ' + SEP + ' 分隔。请逐段翻译。',
+    '硬性要求：',
+    '1. 输出必须正好 ' + count + ' 段，顺序与输入一致，段与段之间用单独一行的 ' + SEP + ' 分隔。',
+    '2. 不要输出编号、解释、说明或多余空行，只输出译文本身。',
+    '3. 数字、价格、货币符号、百分比、型号、品牌名、网址、邮箱、代码、占位符（如 {0}、%s）保持原样。',
+    '4. 不增删信息、不总结、不合并段落；短标签的译文要简短，符合电商页面与软件界面的用语习惯。',
+    '5. 若某段本身已是目标语言，或是纯符号、编号、人名地名等无需翻译的内容，原样返回该段。'
+  ].filter(Boolean).join('\n');
+}
+
+/* ---------------- 调用模型 ---------------- */
+
+async function chat(messages, settings, maxTokens) {
+  const url = normalizeBase(settings.endpoint) + '/chat/completions';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(10, Number(settings.timeoutSec) || 180) * 1000);
+
+  let resp;
+  try {
+    resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: settings.model,
+        messages,
+        temperature: Number(settings.temperature),
+        max_tokens: maxTokens,
+        stream: false
+      }),
+      signal: controller.signal
+    });
+  } catch (e) {
+    clearTimeout(timer);
+    if (e && e.name === 'AbortError') {
+      throw new TranslationError('请求超时（' + settings.timeoutSec + ' 秒），模型可能仍在加载');
+    }
+    throw new TranslationError('无法连接翻译服务，请确认 LM Studio 已启动并开启了本地服务器（' + normalizeBase(settings.endpoint) + '）');
+  }
+  clearTimeout(timer);
+
+  if (!resp.ok) {
+    let detail = '';
+    try {
+      detail = (await resp.text()).slice(0, 300);
+    } catch (e) { /* ignore */ }
+    throw new TranslationError('翻译服务返回 HTTP ' + resp.status + (detail ? '：' + detail : ''));
+  }
+
+  let data;
+  try {
+    data = await resp.json();
+  } catch (e) {
+    throw new TranslationError('返回内容不是合法 JSON，请检查接口地址是否为 OpenAI 兼容接口');
+  }
+
+  const msg = data && data.choices && data.choices[0] && data.choices[0].message;
+  const content = msg && typeof msg.content === 'string' ? msg.content : '';
+  if (!content.trim()) throw new TranslationError('模型返回了空内容，可能上下文超限或模型未正确响应');
+  return content;
+}
+
+/* ---------------- 解析与容错 ---------------- */
+
+function cleanOutput(s) {
+  let t = String(s == null ? '' : s).trim();
+  t = t.replace(/^```[a-zA-Z]*\s*\n?/, '').replace(/\n?```$/, '').trim();
+  t = t.replace(/^(译文|翻译结果|翻译|Translation|Translated text)\s*[:：]\s*/i, '').trim();
+  if (t.length > 1 && /^".*"$/.test(t)) t = t.slice(1, -1).trim();
+  return t;
+}
+
+function splitSegments(raw) {
+  let parts = String(raw).split(/\r?\n\s*@@@\s*\r?\n/);
+  if (parts.length === 1) parts = String(raw).split(/\s*@@@\s*/);
+  return parts.map(cleanOutput);
+}
+
+async function translateSegments(segments, settings, ctx, retried) {
+  const list = (segments || []).map((s) => String(s == null ? '' : s));
+  const count = list.length;
+  if (count === 0) return [];
+
+  const totalChars = list.reduce((n, s) => n + s.length, 0);
+  const maxTokens = Math.min(6144, Math.max(256, Math.round(200 + totalChars * 1.8 + count * 14)));
+
+  const raw = await chat(
+    [
+      { role: 'system', content: buildSystemPrompt(count, settings, ctx) },
+      { role: 'user', content: list.join('\n' + SEP + '\n') }
+    ],
+    settings,
+    maxTokens
+  );
+
+  const parts = splitSegments(raw);
+
+  if (parts.length === count) return parts;
+
+  if (count === 1) {
+    return [cleanOutput(String(raw).trim())];
+  }
+
+  if (!retried) {
+    return translateSegments(list, Object.assign({}, settings, { temperature: 0 }), ctx, true);
+  }
+
+  // 仍然对不齐：折半分别翻译，尽量保住结果
+  const mid = Math.ceil(count / 2);
+  const left = list.slice(0, mid);
+  const right = list.slice(mid);
+  const a = await translateSegments(left, settings, ctx, false).catch(() => new Array(left.length).fill(null));
+  const b = await translateSegments(right, settings, ctx, false).catch(() => new Array(right.length).fill(null));
+  return a.concat(b);
+}
+
+/* ---------------- 带缓存的翻译 ---------------- */
+
+async function translateWithCache(segments, settings, ctx) {
+  const list = (segments || []).map((s) => String(s == null ? '' : s));
+  if (!list.length) return [];
+
+  const keys = list.map((text) => cacheKey(text, settings, ctx));
+  const cached = await cacheGetMany([...new Set(keys)]);
+
+  const result = new Array(list.length);
+  const missing = new Map();
+
+  list.forEach((text, i) => {
+    const hit = cached.get(keys[i]);
+    if (typeof hit === 'string') {
+      result[i] = hit;
+    } else {
+      if (!missing.has(text)) missing.set(text, []);
+      missing.get(text).push(i);
+    }
+  });
+
+  const texts = [...missing.keys()];
+  if (!texts.length) return result;
+
+  const translated = await translateSegments(texts, settings, ctx, false);
+  if (!Array.isArray(translated) || translated.length !== texts.length) {
+    throw new TranslationError('翻译结果数量不一致，已停止写入');
+  }
+
+  const puts = [];
+  texts.forEach((text, j) => {
+    const value = translated[j];
+    for (const i of missing.get(text)) result[i] = value;
+    if (typeof value === 'string' && value.length) {
+      puts.push({ k: cacheKey(text, settings, ctx), v: value });
+    }
+  });
+
+  await cachePutMany(puts);
+  await trimCache();
+  return result;
+}
+
+/* ---------------- 模型列表 ---------------- */
+
+async function listModels(settings) {
+  const url = normalizeBase(settings.endpoint) + '/models';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const resp = await fetch(url, { signal: controller.signal });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const data = await resp.json();
+    return (data && data.data ? data.data : []).map((m) => m && m.id).filter(Boolean);
+  } catch (e) {
+    throw new TranslationError('无法获取模型列表：' + (e && e.message ? e.message : e));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* ---------------- 角标 ---------------- */
+
+function setBadge(tabId, text, color) {
+  if (typeof tabId !== 'number') return;
+  try {
+    chrome.action.setBadgeText({ tabId, text: text || '' });
+    if (color) chrome.action.setBadgeBackgroundColor({ tabId, color });
+  } catch (e) { /* ignore */ }
+}
+
+/* ---------------- 注入兜底 ---------------- */
+
+async function ensureContent(tabId) {
+  try {
+    const r = await chrome.tabs.sendMessage(tabId, { type: 'LMT_PING' });
+    if (r && r.ok) return true;
+  } catch (e) { /* 未注入 */ }
+  try {
+    await chrome.scripting.insertCSS({ target: { tabId }, files: ['content.css'] });
+  } catch (e) { /* ignore */ }
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
+  } catch (e) { /* ignore */ }
+  await new Promise((r) => setTimeout(r, 150));
+  return true;
+}
+
+/* ---------------- 消息处理 ---------------- */
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || !msg.type) return;
+
+  if (msg.type === 'LMT_TRANSLATE') {
+    (async () => {
+      const base = await getSettings();
+      const settings = Object.assign({}, base, msg.settings || {});
+      settings.endpoint = normalizeBase(settings.endpoint);
+      const translations = await translateWithCache(msg.segments || [], settings, msg.context || {});
+      sendResponse({ ok: true, translations: translations });
+    })().catch((e) => {
+      sendResponse({ ok: false, error: (e && e.message) || String(e), fatal: !!(e && e.fatal) });
+    });
+    return true;
+  }
+
+  if (msg.type === 'LMT_CACHE_CLEAR') {
+    clearCache()
+      .then((n) => sendResponse({ ok: true, cleared: n }))
+      .catch((e) => sendResponse({ ok: false, error: (e && e.message) || String(e) }));
+    return true;
+  }
+
+  if (msg.type === 'LMT_GET_MODELS') {
+    (async () => {
+      const settings = Object.assign({}, await getSettings(), msg.settings || {});
+      const models = await listModels(settings);
+      sendResponse({ ok: true, models: models });
+    })().catch((e) => sendResponse({ ok: false, error: (e && e.message) || String(e) }));
+    return true;
+  }
+
+  if (msg.type === 'LMT_GET_SETTINGS') {
+    getSettings().then((s) => sendResponse({ ok: true, settings: s }));
+    return true;
+  }
+
+  if (msg.type === 'LMT_OPEN_OPTIONS') {
+    chrome.runtime.openOptionsPage();
+    sendResponse({ ok: true });
+    return;
+  }
+
+  if (msg.type === 'LMT_KEEPALIVE') {
+    sendResponse({ ok: true });
+    return;
+  }
+
+  if (msg.type === 'LMT_PROGRESS') {
+    const tabId = sender && sender.tab ? sender.tab.id : msg.tabId;
+    if (msg.state === 'done') {
+      setBadge(tabId, '✓', '#16a34a');
+      setTimeout(() => setBadge(tabId, ''), 4000);
+    } else if (msg.state === 'error') {
+      setBadge(tabId, '!', '#dc2626');
+    } else if (msg.state === 'idle') {
+      setBadge(tabId, '');
+    } else if (msg.total > 0) {
+      const pct = Math.min(99, Math.round((msg.done / msg.total) * 100));
+      setBadge(tabId, pct + '%', '#2563eb');
+    }
+    sendResponse({ ok: true });
+    return;
+  }
+});
+
+/* ---------------- 右键菜单 ---------------- */
+
+function buildMenus() {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: 'lmt-translate-selection',
+      title: '翻译选中文字',
+      contexts: ['selection']
+    });
+    chrome.contextMenus.create({
+      id: 'lmt-toggle-page',
+      title: '翻译 / 还原当前页面（Alt+T）',
+      contexts: ['page']
+    });
+    chrome.contextMenus.create({
+      id: 'lmt-restore-page',
+      title: '还原页面原文',
+      contexts: ['page']
+    });
+  });
+}
+
+chrome.runtime.onInstalled.addListener(buildMenus);
+chrome.runtime.onStartup.addListener(buildMenus);
+
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (!tab || typeof tab.id !== 'number') return;
+  await ensureContent(tab.id);
+  if (info.menuItemId === 'lmt-translate-selection') {
+    chrome.tabs.sendMessage(tab.id, { type: 'LMT_TRANSLATE_SELECTION', text: info.selectionText || '' }).catch(() => {});
+  } else if (info.menuItemId === 'lmt-toggle-page') {
+    chrome.tabs.sendMessage(tab.id, { type: 'LMT_TOGGLE' }).catch(() => {});
+  } else if (info.menuItemId === 'lmt-restore-page') {
+    chrome.tabs.sendMessage(tab.id, { type: 'LMT_RESTORE' }).catch(() => {});
+  }
+});
+
+/* ---------------- 快捷键 ---------------- */
+
+chrome.commands.onCommand.addListener(async (command) => {
+  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+  const tab = tabs && tabs[0];
+  if (!tab || typeof tab.id !== 'number') return;
+  await ensureContent(tab.id);
+  if (command === 'restore-page') {
+    chrome.tabs.sendMessage(tab.id, { type: 'LMT_RESTORE' }).catch(() => {});
+  } else {
+    chrome.tabs.sendMessage(tab.id, { type: 'LMT_TOGGLE' }).catch(() => {});
+  }
+});

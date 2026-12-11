@@ -1,0 +1,302 @@
+/* 本地模型网页翻译 —— 页面内样式 */
+
+#lmt-ui.lmt-pill {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2147483600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: rgba(17, 24, 39, 0.94);
+  color: #fff;
+  font: 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+  pointer-events: auto;
+}
+
+#lmt-ui.lmt-pill-hide {
+  opacity: 0;
+  transform: translateY(8px);
+  pointer-events: none;
+}
+
+.lmt-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #38bdf8;
+  animation: lmt-pulse 1.4s infinite;
+}
+
+@keyframes lmt-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.55); }
+  70% { box-shadow: 0 0 0 8px rgba(56, 189, 248, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
+}
+
+#lmt-ui.lmt-pill-error .lmt-pill-dot {
+  background: #f87171;
+  animation: none;
+}
+
+#lmt-ui.lmt-pill-done .lmt-pill-dot {
+  background: #34d399;
+  animation: none;
+}
+
+.lmt-pill-stop {
+  border: 0;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.lmt-pill-stop:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+#lmt-ui.lmt-pill-done .lmt-pill-stop {
+  display: none;
+}
+
+/* 译文标记（可选开关） */
+html.lmt-marked .lmt-done {
+  background: linear-gradient(transparent 62%, rgba(37, 99, 235, 0.16) 0);
+}
+
+/* 悬浮球 */
+#lmt-ball-host {
+  position: fixed !important;
+  width: 48px !important;
+  height: 48px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  z-index: 2147483580 !important;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  opacity: 0.88;
+  transition: opacity 0.2s ease;
+}
+
+#lmt-ball-host:hover,
+#lmt-ball-host.lmt-ball-host-busy {
+  opacity: 1;
+}
+
+#lmt-ball-host * {
+  box-sizing: border-box !important;
+}
+
+.lmt-ball {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: linear-gradient(140deg, #2563eb, #1d4ed8);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.28);
+  cursor: pointer;
+  transition: transform 0.15s ease, background 0.2s ease, box-shadow 0.15s ease;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+.lmt-ball:hover {
+  transform: scale(1.06);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.34);
+}
+
+.lmt-ball:active {
+  transform: scale(0.97);
+}
+
+.lmt-ball:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
+}
+
+.lmt-ball-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  display: none;
+  pointer-events: none;
+}
+
+.lmt-ball-core {
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: #111827;
+  display: none;
+  pointer-events: none;
+}
+
+#lmt-ball-host.lmt-ball-host-busy .lmt-ball-ring,
+#lmt-ball-host.lmt-ball-host-done .lmt-ball-ring,
+#lmt-ball-host.lmt-ball-host-busy .lmt-ball-core,
+#lmt-ball-host.lmt-ball-host-done .lmt-ball-core {
+  display: block;
+}
+
+.lmt-ball-label {
+  position: relative;
+  z-index: 2;
+  color: #fff !important;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1;
+  pointer-events: none;
+  font-family: inherit;
+}
+
+#lmt-ball-host.lmt-ball-host-busy .lmt-ball,
+#lmt-ball-host.lmt-ball-host-done .lmt-ball {
+  background: #111827;
+}
+
+#lmt-ball-host.lmt-ball-host-error .lmt-ball {
+  background: #b91c1c;
+}
+
+@media print {
+  #lmt-ball-host {
+    display: none !important;
+  }
+}
+
+/* 错误提示条 */
+.lmt-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 2147483601;
+  max-width: min(560px, 82vw);
+  background: #7f1d1d;
+  color: #fff;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+  opacity: 1;
+  transition: opacity 0.4s ease;
+}
+
+.lmt-toast-hide {
+  opacity: 0;
+}
+
+/* 划词翻译卡片 */
+#lmt-popup.lmt-pop {
+  position: fixed;
+  z-index: 2147483602;
+  width: min(420px, 90vw);
+  background: #fff;
+  color: #111827;
+  border-radius: 12px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.26);
+  font: 13px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  overflow: hidden;
+}
+
+.lmt-pop-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  background: #f9fafb;
+  border-bottom: 1px solid #eef0f3;
+  font-weight: 600;
+  font-size: 12px;
+  color: #374151;
+}
+
+.lmt-pop-close {
+  border: 0;
+  background: none;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  color: #6b7280;
+}
+
+.lmt-pop-body {
+  padding: 10px 12px;
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.lmt-pop-src {
+  color: #6b7280;
+  font-size: 12px;
+  margin-bottom: 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.lmt-pop-out {
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #111827;
+}
+
+.lmt-pop-loading {
+  color: #6b7280;
+}
+
+.lmt-pop-foot {
+  padding: 8px 12px;
+  border-top: 1px solid #eef0f3;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.lmt-pop-copy {
+  border: 1px solid #d1d5db;
+  background: #fff;
+  color: #374151;
+  padding: 4px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 12px;
+  font-family: inherit;
+}
+
+.lmt-pop-copy:hover {
+  background: #f3f4f6;
+}
+
+@media (prefers-color-scheme: dark) {
+  #lmt-popup.lmt-pop {
+    background: #1f2937;
+    color: #f3f4f6;
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+  .lmt-pop-head {
+    background: #111827;
+    border-bottom-color: rgba(255, 255, 255, 0.08);
+    color: #d1d5db;
+  }
+  .lmt-pop-src { color: #9ca3af; }
+  .lmt-pop-out { color: #f3f4f6; }
+  .lmt-pop-foot { border-top-color: rgba(255, 255, 255, 0.08); }
+  .lmt-pop-copy {
+    background: #374151;
+    border-color: #4b5563;
+    color: #e5e7eb;
+  }
+  .lmt-pop-copy:hover { background: #4b5563; }
+}

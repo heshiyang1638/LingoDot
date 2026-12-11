@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>译点 LingoDot · 设置</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 32px 20px 48px;
+      font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      color: #111827;
+      background: #f7f8fa;
+    }
+    .wrap { max-width: 720px; margin: 0 auto; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    .sub { color: #6b7280; font-size: 13px; margin: 0 0 24px; }
+    .card {
+      background: #fff;
+      border: 1px solid #e8eaee;
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 16px;
+      box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+    }
+    .card h2 {
+      font-size: 14px;
+      margin: 0 0 16px;
+      color: #111827;
+      font-weight: 600;
+    }
+    .field { margin-bottom: 16px; }
+    .field:last-child { margin-bottom: 0; }
+    label.name { display: block; font-size: 13px; color: #374151; margin-bottom: 6px; font-weight: 500; }
+    .desc { font-size: 12px; color: #9ca3af; margin-top: 4px; line-height: 1.5; }
+    input[type="text"], input[type="number"], select {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #dfe3e8;
+      border-radius: 8px;
+      font-size: 13px;
+      color: #111827;
+      background: #fff;
+      outline: none;
+      font-family: inherit;
+    }
+    input:focus, select:focus { border-color: #93c5fd; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1); }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .inline { display: flex; gap: 8px; }
+    .inline input, .inline select { flex: 1; min-width: 0; }
+    .btn {
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid #dfe3e8;
+      background: #fff;
+      color: #374151;
+      font-size: 13px;
+      cursor: pointer;
+      font-family: inherit;
+      white-space: nowrap;
+    }
+    .btn:hover { background: #f3f4f6; }
+    .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+    .btn.primary:hover { background: #1d4ed8; }
+    .actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+    .check { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; }
+    .check:last-child { margin-bottom: 0; }
+    .check input { margin-top: 3px; }
+    .check span { font-size: 13px; color: #374151; }
+    .check small { display: block; color: #9ca3af; font-size: 12px; }
+    #result {
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: #f3f4f6;
+      color: #374151;
+      font-size: 12px;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      word-break: break-word;
+      display: none;
+    }
+    #result.ok { display: block; background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; }
+    #result.err { display: block; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+    .note { font-size: 12px; color: #9ca3af; }
+    a { color: #2563eb; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #0f172a; color: #e5e7eb; }
+      .card { background: #111827; border-color: #1f2937; }
+      h1, .card h2 { color: #f3f4f6; }
+      label.name, .check span { color: #d1d5db; }
+      input[type="text"], input[type="number"], select { background: #1f2937; border-color: #374151; color: #f3f4f6; }
+      .btn { background: #1f2937; border-color: #374151; color: #d1d5db; }
+      .btn:hover { background: #374151; }
+      .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+      #result { background: #1f2937; color: #d1d5db; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>译点 LingoDot</h1>
+    <p class="sub">本地模型网页翻译 · 所有请求只发往你本机的 LM Studio，不会上传到任何云端服务。</p>
+
+    <div class="card">
+      <h2>快捷预设</h2>
+      <div class="field">
+        <label class="name" for="presetSelect">选择预设</label>
+        <div class="inline">
+          <select id="presetSelect"></select>
+          <button id="applyPreset" class="btn primary" type="button">应用并保存</button>
+        </div>
+        <div class="desc">内置两套：质量优先（7B / 8k / 4 并发）、速度优先（1.8B / 16k / 8 并发）。应用后会立即写入设置。</div>
+      </div>
+      <div class="field">
+        <label class="name" for="presetName">保存当前设置为预设</label>
+        <div class="inline">
+          <input id="presetName" type="text" placeholder="例如：亚马逊日常">
+          <button id="savePreset" class="btn" type="button">保存预设</button>
+          <button id="deletePreset" class="btn" type="button">删除</button>
+        </div>
+        <div class="desc">只保存模型、语言、批次、并发、温度和超时；接口地址不变。</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>翻译服务</h2>
+      <div class="field">
+        <label class="name" for="endpoint">接口地址</label>
+        <input id="endpoint" type="text" spellcheck="false" placeholder="http://127.0.0.1:1234/v1">
+        <div class="desc">LM Studio 默认是 http://127.0.0.1:1234/v1。填到 /v1 即可，程序会自动补全。</div>
+      </div>
+      <div class="field">
+        <label class="name" for="model">模型</label>
+        <div class="inline">
+          <input id="model" type="text" list="modelList" spellcheck="false" placeholder="hy-mt3-7b">
+          <datalist id="modelList"></datalist>
+          <button id="fetchModels" class="btn" type="button">获取已加载模型</button>
+        </div>
+        <div class="desc">必须与 LM Studio 里已加载的模型 id 完全一致，点右侧按钮可自动获取。</div>
+      </div>
+      <div class="actions">
+        <button id="testBtn" class="btn" type="button">测试连接与翻译</button>
+      </div>
+      <div id="result"></div>
+    </div>
+
+    <div class="card">
+      <h2>翻译行为</h2>
+      <div class="field">
+        <label class="name" for="targetLang">目标语言</label>
+        <select id="targetLang">
+          <option value="zh-CN">简体中文</option>
+          <option value="zh-TW">繁體中文</option>
+          <option value="en">English</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+          <option value="de">Deutsch</option>
+          <option value="fr">Français</option>
+          <option value="es">Español</option>
+          <option value="ru">Русский</option>
+        </select>
+      </div>
+      <div class="grid">
+        <div class="field">
+          <label class="name" for="batchSegments">每批文本段数</label>
+          <input id="batchSegments" type="number" min="1" max="80" step="1">
+          <div class="desc">默认 30。越大越快，但单次等待更久。</div>
+        </div>
+        <div class="field">
+          <label class="name" for="batchChars">每批字符上限</label>
+          <input id="batchChars" type="number" min="200" max="6000" step="100">
+          <div class="desc">默认 1500。长段落会独占一批。</div>
+        </div>
+        <div class="field">
+          <label class="name" for="concurrency">并发请求数</label>
+          <input id="concurrency" type="number" min="1" max="8" step="1">
+          <div class="desc">与 LM Studio 的并行槽位保持一致。默认 4；1.8B 可开到 8，再高收益很小；7B 建议不超过 4。</div>
+        </div>
+        <div class="field">
+          <label class="name" for="temperature">温度</label>
+          <input id="temperature" type="number" min="0" max="1" step="0.05">
+          <div class="desc">翻译建议 0 ~ 0.2，越低越稳定。</div>
+        </div>
+        <div class="field">
+          <label class="name" for="timeoutSec">超时时间（秒）</label>
+          <input id="timeoutSec" type="number" min="10" max="600" step="10">
+          <div class="desc">模型首次加载会较慢，建议 180 秒。</div>
+        </div>
+      </div>
+      <div class="check">
+        <input id="markTranslated" type="checkbox">
+        <span>标记已翻译内容<small>给译文加一层很淡的底线，方便区分。</small></span>
+      </div>
+      <div class="check">
+        <input id="autoTranslate" type="checkbox">
+        <span>打开网页后自动翻译<small>会翻译所有网站的正文，可能影响阅读节奏，默认关闭。</small></span>
+      </div>
+      <div class="check">
+        <input id="ballEnabled" type="checkbox">
+        <span>显示页面悬浮球<small>右侧显示一个可拖动的翻译球：点一下翻译，再点还原，翻译中显示进度，右键打开设置。</small></span>
+      </div>
+      <div class="actions">
+        <button id="clearCache" class="btn" type="button">清除译文缓存</button>
+        <span class="note">缓存只存在本机，用于同一页面再次打开时秒翻；清除不影响设置。</span>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button id="saveBtn" class="btn primary" type="button">保存设置</button>
+      <span class="note">保存后回到网页，点击扩展图标或按 Alt+T 即可翻译。</span>
+    </div>
+    <div id="saveResult" class="note" style="margin-top:12px;"></div>
+  </div>
+  <script src="options.js"></script>
+</body>
+</html>

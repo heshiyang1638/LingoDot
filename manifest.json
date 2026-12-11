@@ -1,0 +1,63 @@
+{
+  "manifest_version": 3,
+  "name": "译点 LingoDot",
+  "short_name": "译点",
+  "version": "1.0.0",
+  "description": "点一下，用本地 LM Studio 大模型翻译整个网页；译文只走本机，不上传云端。",
+  "minimum_chrome_version": "105",
+  "permissions": ["storage", "activeTab", "scripting", "contextMenus"],
+  "host_permissions": [
+    "http://127.0.0.1:1234/*",
+    "http://localhost:1234/*"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "本地模型网页翻译",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "commands": {
+    "toggle-translate": {
+      "suggested_key": {
+        "default": "Alt+T"
+      },
+      "description": "翻译当前页面 / 还原原文"
+    },
+    "restore-page": {
+      "suggested_key": {
+        "default": "Alt+R"
+      },
+      "description": "还原当前页面原文"
+    }
+  }
+}

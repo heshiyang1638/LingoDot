@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>译点 LingoDot</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="head">
+    <div class="brand">
+      <span class="logo">译</span>
+      <div class="brand-text">
+        <strong>译点 LingoDot</strong>
+        <span id="conn" class="conn"><i class="dot"></i><span id="connText">检测中…</span></span>
+      </div>
+    </div>
+    <button id="settingsBtn" class="icon-btn" title="设置">⚙</button>
+  </div>
+
+  <div class="row">
+    <label class="label" for="lang">目标语言</label>
+    <select id="lang" class="select">
+      <option value="zh-CN">简体中文</option>
+      <option value="zh-TW">繁體中文</option>
+      <option value="en">English</option>
+      <option value="ja">日本語</option>
+      <option value="ko">한국어</option>
+      <option value="de">Deutsch</option>
+      <option value="fr">Français</option>
+      <option value="es">Español</option>
+      <option value="ru">Русский</option>
+    </select>
+  </div>
+
+  <div class="model-line">
+    <span class="label">模型</span>
+    <span id="modelName" class="model-name">hy-mt3-7b</span>
+    <span id="endpoint" class="endpoint">127.0.0.1:1234</span>
+  </div>
+
+  <button id="mainBtn" class="main-btn">翻译此页</button>
+
+  <div id="progressWrap" class="progress-wrap" hidden>
+    <div class="progress-bar"><div id="progressInner" class="progress-inner"></div></div>
+    <div id="progressText" class="progress-text">0 / 0</div>
+  </div>
+
+  <div id="hint" class="hint">快捷键 Alt+T 翻译 / 还原，Alt+R 还原原文</div>
+
+  <div class="foot">
+    <span>译文只发往本机 LM Studio</span>
+    <a href="#" id="optionsLink">高级设置</a>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,195 @@
+/* 本地模型网页翻译 —— 弹窗逻辑 */
+
+const DEFAULTS = {
+  endpoint: 'http://127.0.0.1:1234/v1',
+  model: 'hy-mt3-7b',
+  targetLang: 'zh-CN',
+  markTranslated: false
+};
+
+const $ = (id) => document.getElementById(id);
+
+let tab = null;
+let state = null;
+let settings = Object.assign({}, DEFAULTS);
+let pollTimer = null;
+
+function getSettings() {
+  return new Promise((resolve) => {
+    chrome.storage.local.get(DEFAULTS, (v) => resolve(Object.assign({}, DEFAULTS, v || {})));
+  });
+}
+
+function isRestricted(url) {
+  if (!url) return true;
+  return /^(chrome|edge|about|devtools|chrome-extension|view-source):/i.test(url) ||
+    /^https:\/\/chrome\.google\.com\/webstore/i.test(url) ||
+    /^https:\/\/chromewebstore\.google\.com/i.test(url);
+}
+
+async function ping() {
+  if (!tab || typeof tab.id !== 'number') return null;
+  try {
+    const r = await chrome.tabs.sendMessage(tab.id, { type: 'LMT_PING' });
+    return r && r.ok ? r.state : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function ensureContent() {
+  let s = await ping();
+  if (s) return s;
+  try {
+    await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: ['content.css'] });
+  } catch (e) { /* ignore */ }
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
+  } catch (e) { /* ignore */ }
+  await new Promise((r) => setTimeout(r, 150));
+  return await ping();
+}
+
+function renderSettings() {
+  $('lang').value = settings.targetLang || 'zh-CN';
+  $('modelName').textContent = settings.model || '未选择模型';
+  try {
+    const u = new URL(settings.endpoint);
+    const path = u.pathname.replace(/\/+$/, '');
+    $('endpoint').textContent = u.host + (path && path !== '/' ? path : '');
+  } catch (e) {
+    $('endpoint').textContent = settings.endpoint || '';
+  }
+}
+
+function renderState() {
+  const btn = $('mainBtn');
+  const wrap = $('progressWrap');
+  const s = state;
+
+  if (!s) {
+    btn.textContent = '翻译此页';
+    btn.className = 'main-btn';
+    btn.disabled = false;
+    wrap.hidden = true;
+    return;
+  }
+
+  if (s.busy) {
+    btn.textContent = '停止翻译';
+    btn.className = 'main-btn stop';
+    btn.disabled = false;
+    wrap.hidden = false;
+    const done = Math.min(s.done || 0, s.total || 0);
+    const pct = s.total ? Math.round((done / s.total) * 100) : 0;
+    $('progressInner').style.width = pct + '%';
+    $('progressText').textContent = done + ' / ' + (s.total || 0);
+    return;
+  }
+
+  if (s.active) {
+    btn.textContent = '还原原文';
+    btn.className = 'main-btn restore';
+    btn.disabled = false;
+    wrap.hidden = false;
+    $('progressInner').style.width = '100%';
+    $('progressText').textContent = '已翻译 ' + (s.translated || 0) + ' 段';
+    return;
+  }
+
+  btn.textContent = '翻译此页';
+  btn.className = 'main-btn';
+  btn.disabled = false;
+  wrap.hidden = true;
+}
+
+async function refreshState() {
+  state = await ping();
+  renderState();
+}
+
+function setHint(text) {
+  $('hint').textContent = text;
+}
+
+async function checkConnection() {
+  const conn = $('conn');
+  const text = $('connText');
+  conn.className = 'conn';
+  text.textContent = '检测中…';
+  try {
+    const r = await chrome.runtime.sendMessage({ type: 'LMT_GET_MODELS' });
+    if (r && r.ok) {
+      conn.classList.add('ok');
+      text.textContent = '已连接 · ' + r.models.length + ' 个模型';
+      if (settings.model && r.models.length && r.models.indexOf(settings.model) === -1) {
+        setHint('注意：当前模型「' + settings.model + '」不在 LM Studio 已加载列表中');
+      }
+    } else {
+      throw new Error((r && r.error) || '连接失败');
+    }
+  } catch (e) {
+    conn.classList.add('bad');
+    text.textContent = '未连接 LM Studio';
+    setHint('无法连接翻译服务，请确认 LM Studio 已启动并开启了本地服务器');
+  }
+}
+
+async function onMainClick() {
+  if (!tab || isRestricted(tab.url)) {
+    setHint('当前页面不支持翻译，请在普通网页上使用');
+    return;
+  }
+  const btn = $('mainBtn');
+  btn.disabled = true;
+  try {
+    const s = await ensureContent();
+    if (!s) {
+      setHint('无法访问当前页面，请刷新后重试');
+      return;
+    }
+    if (s.busy) {
+      await chrome.tabs.sendMessage(tab.id, { type: 'LMT_TOGGLE' });
+    } else if (s.active) {
+      await chrome.tabs.sendMessage(tab.id, { type: 'LMT_RESTORE' });
+      setHint('已还原原文');
+    } else {
+      await chrome.tabs.sendMessage(tab.id, { type: 'LMT_START' });
+      setHint('翻译进行中，可关闭此面板，进度会显示在页面右下角');
+    }
+    await new Promise((r) => setTimeout(r, 250));
+    await refreshState();
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function init() {
+  settings = await getSettings();
+  renderSettings();
+
+  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+  tab = tabs && tabs[0] ? tabs[0] : null;
+
+  await refreshState();
+  pollTimer = setInterval(refreshState, 600);
+  window.addEventListener('unload', () => clearInterval(pollTimer));
+
+  checkConnection();
+}
+
+$('mainBtn').addEventListener('click', onMainClick);
+
+$('lang').addEventListener('change', async () => {
+  settings.targetLang = $('lang').value;
+  await new Promise((r) => chrome.storage.local.set({ targetLang: settings.targetLang }, r));
+  setHint('目标语言已更新，重新翻译后生效');
+});
+
+$('settingsBtn').addEventListener('click', () => chrome.runtime.openOptionsPage());
+$('optionsLink').addEventListener('click', (e) => {
+  e.preventDefault();
+  chrome.runtime.openOptionsPage();
+});
+
+init();

@@ -1,0 +1,225 @@
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  width: 340px;
+  padding: 14px;
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: #111827;
+  background: #ffffff;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.logo {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: linear-gradient(140deg, #2563eb, #1d4ed8);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.brand-text strong {
+  font-size: 14px;
+}
+
+.conn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #6b7280;
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #9ca3af;
+  display: inline-block;
+}
+
+.conn.ok .dot { background: #16a34a; }
+.conn.ok { color: #15803d; }
+.conn.bad .dot { background: #dc2626; }
+.conn.bad { color: #b91c1c; }
+
+.icon-btn {
+  border: 1px solid #e5e7eb;
+  background: #fff;
+  border-radius: 8px;
+  width: 28px;
+  height: 28px;
+  font-size: 14px;
+  color: #4b5563;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.icon-btn:hover { background: #f3f4f6; }
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.label {
+  color: #6b7280;
+  font-size: 12px;
+  flex: 0 0 auto;
+}
+
+.select {
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #111827;
+  background: #fff;
+  outline: none;
+}
+
+.select:focus { border-color: #93c5fd; }
+
+.model-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  min-width: 0;
+}
+
+.model-name {
+  font-size: 12px;
+  color: #111827;
+  background: #f3f4f6;
+  border-radius: 6px;
+  padding: 3px 7px;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.endpoint {
+  margin-left: auto;
+  font-size: 11px;
+  color: #9ca3af;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.main-btn {
+  width: 100%;
+  padding: 11px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.15s ease;
+}
+
+.main-btn:hover { background: #1d4ed8; }
+.main-btn:disabled { background: #93c5fd; cursor: default; }
+.main-btn.stop { background: #dc2626; }
+.main-btn.stop:hover { background: #b91c1c; }
+.main-btn.restore { background: #111827; }
+.main-btn.restore:hover { background: #374151; }
+
+.progress-wrap {
+  margin-top: 10px;
+}
+
+.progress-bar {
+  height: 4px;
+  background: #eef2ff;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.progress-inner {
+  height: 100%;
+  width: 0%;
+  background: #2563eb;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.progress-text {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #6b7280;
+  text-align: right;
+}
+
+.hint {
+  margin-top: 10px;
+  font-size: 11px;
+  color: #9ca3af;
+  line-height: 1.5;
+}
+
+.foot {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #f1f2f4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #9ca3af;
+}
+
+.foot a {
+  color: #2563eb;
+  text-decoration: none;
+}
+
+.foot a:hover { text-decoration: underline; }
+
+@media (prefers-color-scheme: dark) {
+  body { background: #111827; color: #f3f4f6; }
+  .icon-btn { background: #1f2937; border-color: #374151; color: #d1d5db; }
+  .icon-btn:hover { background: #374151; }
+  .select { background: #1f2937; border-color: #374151; color: #f3f4f6; }
+  .model-name { background: #1f2937; color: #e5e7eb; }
+  .progress-bar { background: #1f2937; }
+  .foot { border-top-color: #1f2937; }
+}
